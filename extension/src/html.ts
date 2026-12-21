@@ -13,6 +13,7 @@ export type PreviewMode = "design" | "data";
 export type PreviewMessage =
     | { type: "pages"; pages: PageView[]; mode: PreviewMode; dataset?: string; notes: string[] }
     | { type: "error"; message: string; mode: PreviewMode; dataset?: string }
+    | { type: "zoom"; zoom: string }
     | { type: "busy" };
 
 /** What the preview page sends to the extension. */
@@ -28,12 +29,8 @@ export function previewHtml(cspSource: string, nonce: string): string {
 <title>Report Layout Preview</title>
 <style nonce="${nonce}">
     body { margin: 0; padding: 0; background: var(--vscode-editor-background, #1e1e1e); color: var(--vscode-foreground, #ccc); font-family: var(--vscode-font-family, sans-serif); font-size: var(--vscode-font-size, 13px); }
-    #bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; align-items: center; padding: 2px 16px; font-size: 0.9em; background: var(--vscode-editorWidget-background, #252526); border-bottom: 1px solid var(--vscode-editorWidget-border, #454545); }
-    #status { flex: 1; opacity: 0.85; }
-    #dataset { opacity: 0.85; max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #notes { display: none; margin: 12px 16px 0; padding: 8px 16px; border: 1px solid var(--vscode-inputValidation-warningBorder, #b89500); background: var(--vscode-inputValidation-warningBackground, #352a05); }
     #notes p { margin: 4px 0; }
-    select { background: var(--vscode-dropdown-background, #3c3c3c); color: var(--vscode-dropdown-foreground, #f0f0f0); border: 1px solid var(--vscode-dropdown-border, #3c3c3c); padding: 2px 4px; }
     #pages { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px; }
     #pages img { display: block; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); max-width: none; }
     #pages.fit img { width: 100%; height: auto; }
@@ -42,18 +39,6 @@ export function previewHtml(cspSource: string, nonce: string): string {
 </style>
 </head>
 <body>
-<div id="bar">
-    <span id="status">Drawing the layout…</span>
-    <span id="dataset"></span>
-    <label for="zoom">Zoom</label>
-    <select id="zoom">
-        <option value="fit">Fit width</option>
-        <option value="0.75">75%</option>
-        <option value="1">100%</option>
-        <option value="1.5">150%</option>
-        <option value="2">200%</option>
-    </select>
-</div>
 <div id="error" role="alert"></div>
 <div id="notes" role="status"></div>
 <div id="pages" class="fit"></div>
@@ -61,38 +46,33 @@ export function previewHtml(cspSource: string, nonce: string): string {
 <script nonce="${nonce}">
 (function () {
     const vscode = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : undefined;
-    const status = document.getElementById("status");
     const error = document.getElementById("error");
     const container = document.getElementById("pages");
-    const zoom = document.getElementById("zoom");
-    const dataset = document.getElementById("dataset");
+    // "fit", or a factor such as "1.5". Set from the editor title bar.
+    let zoom = "fit";
     const notes = document.getElementById("notes");
     const note = document.getElementById("note");
 
     function describe(message) {
-        const name = message.mode === "data" ? (message.dataset || "") : "";
-        dataset.textContent = name;
-        dataset.title = name;
-        view = message.mode === "data" ? "Data" : "Design";
+        const pageCount = pages.length === 1 ? "1 page" : pages.length + " pages";
         note.textContent = message.mode === "data"
-            ? "Data view: the layout filled with the chosen dataset by ReportDesignerRS. Business Central is the reference; page breaks are approximate."
-            : "Design view: fields show their names. Page breaks are approximate.";
+            ? "Data view · " + (message.dataset || "") + " · " + pageCount + ". Filled by ReportDesignerRS; Business Central is the reference, and page breaks are approximate."
+            : "Design view · " + pageCount + ". Fields show their names. Page breaks are approximate.";
     }
 
     function send(message) { if (vscode) { vscode.postMessage(message); } }
 
     let pages = [];
-    let view = "Design";
     const saved = vscode && vscode.getState();
-    if (saved && saved.zoom) { zoom.value = saved.zoom; }
+    if (saved && saved.zoom) { zoom = saved.zoom; }
 
     function size() {
-        const fit = zoom.value === "fit";
+        const fit = zoom === "fit";
         container.classList.toggle("fit", fit);
         // A page is at most as wide as the paper at 133%, so "fit" does not blow up on a wide panel.
         for (const img of container.children) {
             const points = Number(img.dataset.width);
-            img.style.width = fit ? "" : (points * 96 / 72 * Number(zoom.value)) + "px";
+            img.style.width = fit ? "" : (points * 96 / 72 * Number(zoom)) + "px";
             img.style.maxWidth = fit ? (points * 96 / 72 * 1.33) + "px" : "none";
         }
     }
@@ -108,24 +88,25 @@ export function previewHtml(cspSource: string, nonce: string): string {
         size();
     }
 
-    zoom.addEventListener("change", () => { size(); if (vscode) { vscode.setState({ zoom: zoom.value }); } });
 
     window.addEventListener("message", (event) => {
         const message = event.data;
-        if (message.type === "busy") {
-            status.textContent = "Drawing the layout…";
+        if (message.type === "zoom") {
+            zoom = message.zoom;
+            size();
+            if (vscode) { vscode.setState({ zoom: zoom }); }
         } else if (message.type === "pages") {
             pages = message.pages;
             describe(message);
             error.style.display = "none";
             notes.replaceChildren(...message.notes.map((text) => { const p = document.createElement("p"); p.textContent = text; return p; }));
             notes.style.display = message.notes.length > 0 ? "block" : "none";
-            status.textContent = view + " · " + (pages.length === 1 ? "1 page" : pages.length + " pages");
             show();
         } else if (message.type === "error") {
-            describe(message);
+            pages = [];
+            show();
+            note.textContent = "The layout could not be drawn.";
             notes.style.display = "none";
-            status.textContent = "The layout could not be drawn";
             error.textContent = message.message;
             error.style.display = "block";
         }

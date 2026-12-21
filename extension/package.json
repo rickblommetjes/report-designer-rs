@@ -55,6 +55,12 @@
         "title": "Choose Dataset\u2026",
         "category": "Report Designer",
         "icon": "$(database)"
+      },
+      {
+        "command": "reportDesigner.zoom",
+        "title": "Zoom\u2026",
+        "category": "Report Designer",
+        "icon": "$(zoom-in)"
       }
     ],
     "menus": {
@@ -81,6 +87,10 @@
         {
           "command": "reportDesigner.chooseDataset",
           "when": "activeCustomEditorId == reportDesigner.layoutPreview"
+        },
+        {
+          "command": "reportDesigner.zoom",
+          "when": "activeCustomEditorId == reportDesigner.layoutPreview"
         }
       ],
       "editor/title": [
@@ -103,6 +113,11 @@
           "command": "reportDesigner.chooseDataset",
           "when": "activeCustomEditorId == reportDesigner.layoutPreview",
           "group": "navigation@3"
+        },
+        {
+          "command": "reportDesigner.zoom",
+          "when": "activeCustomEditorId == reportDesigner.layoutPreview",
+          "group": "navigation@4"
         }
       ]
     },

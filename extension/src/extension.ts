@@ -20,6 +20,7 @@ interface PreviewController {
     mode(): PreviewMode;
     setMode(mode: PreviewMode): void;
     chooseDataset(): Promise<void>;
+    chooseZoom(): Promise<void>;
 }
 
 class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<LayoutDocument> {
@@ -152,7 +153,20 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
             remember();
             void draw();
         };
-        this.previews.set(panel, { mode: () => state.mode, setMode, chooseDataset });
+        const chooseZoom = async () => {
+            const choices = [
+                { label: "Fit width", zoom: "fit" },
+                { label: "75%", zoom: "0.75" },
+                { label: "100%", zoom: "1" },
+                { label: "150%", zoom: "1.5" },
+                { label: "200%", zoom: "2" },
+            ];
+            const picked = await vscode.window.showQuickPick(choices, { title: "Zoom the layout preview" });
+            if (picked) {
+                post({ type: "zoom", zoom: picked.zoom });
+            }
+        };
+        this.previews.set(panel, { mode: () => state.mode, setMode, chooseDataset, chooseZoom });
         const subscriptions = [
             panel.onDidChangeViewState(() => this.updateContext()),
             watcher,
@@ -210,6 +224,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand("reportDesigner.showData", () => provider.active()?.setMode("data")),
         vscode.commands.registerCommand("reportDesigner.showDesign", () => provider.active()?.setMode("design")),
         vscode.commands.registerCommand("reportDesigner.chooseDataset", () => provider.active()?.chooseDataset()),
+        vscode.commands.registerCommand("reportDesigner.zoom", () => provider.active()?.chooseZoom()),
         vscode.window.registerCustomEditorProvider(VIEW_TYPE, provider, {
             webviewOptions: { retainContextWhenHidden: true },
             supportsMultipleEditorsPerDocument: true,

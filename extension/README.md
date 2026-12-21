@@ -8,8 +8,9 @@ disk. "Open Layout Preview to the Side" in the Explorer context menu opens it ne
 current editor.
 
 The editor title bar has the buttons, with the icons the Markdown editor uses: open the other
-view to the side (design left, data right), switch this editor between design and data, and
-choose a dataset. The two views:
+view to the side (design left, data right), switch this editor between design and data,
+choose a dataset, and zoom. The preview itself shows only the pages, with a line below them
+saying which view it is. The two views:
 
 - **Design:** the layout as designed. Fields show their names.
 - **Data:** the layout filled with a dataset chosen with "Choose Dataset…". The preview is

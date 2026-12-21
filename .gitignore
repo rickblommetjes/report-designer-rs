@@ -40,3 +40,8 @@ Thumbs.db
 *.bak
 *.orig
 *.log
+
+# Windows security metadata that travels with files copied in from Windows.
+*:sec.endpointdlp
+*:Zone.Identifier
+*.pdf

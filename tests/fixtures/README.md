@@ -19,5 +19,24 @@ They are layouts as Microsoft ships them: the dataset part holds field names as 
 and the only personal detail is a template path Microsoft published
 (`word/_rels/settings.xml.rels` in the invoice).
 
+## `devsandbox/`: a dataset captured from Business Central
+
+`StandardSalesInvoice-103155.dataset.xml` (SHA-256 `af0d0952123430b9c40b7e425b1fc3f716f19d4b87c67880aa057faf92b1036c`) is the dataset of report 1306 for
+posted sales invoice 103155 in the CRONUS NL demonstration company of a Business Central 29.1
+sandbox, written by "Send to… XML Document" on 2026-12-21. Five invoice lines, one VAT amount
+line, the company logo as base64.
+
+It is the export with these values replaced, and nothing else changed:
+
+| Where | Replaced by |
+|---|---|
+| `TenantEntraId`, `CompanyId`, every `systemId` attribute | The all-zero GUID |
+| `UserName` | `user` |
+| The salesperson's name (column `SalesPersonName`) | `Sales Person` |
+
+The rest is Microsoft's demonstration data. The PDF Business Central made from the same
+execution is not in the repository; the comparison with it is described in
+`docs/spike-04-data-preview.md` and was made with the unsanitized export.
+
 Tests must never write to these files. They read them into memory and write results under the
 system temporary directory.

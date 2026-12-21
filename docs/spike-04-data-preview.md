@@ -1,39 +1,52 @@
 # Spike 4: data-driven layout preview
 
-Status: **in progress**, 2026-12-21. The mechanism is built and tested. The spike is not
-complete: no dataset or reference PDF from Business Central has been captured yet, so nothing
-has been compared with Business Central and no recommendation is made.
+Status: complete, 2026-12-21, for one invoice on one page.
 
 ## Question
 
 Can ReportDesignerRS fill a Business Central Word layout with a captured report dataset and
 show a trustworthy preview of the result in VS Code? Business Central stays the reference.
 
+## Answer
+
+**GO** for a development preview of report 1306, within the limits below.
+
+For one posted invoice with five lines, the preview holds the same words as the PDF
+Business Central made from the same data, and puts every stroke of ink within half a point of
+where Business Central put it.
+
+- Every one of 163 words is the same, but for the page count field (see
+  [Data correctness](#data-correctness)).
+- Rasterized at 144 dpi, 100.0% of the reference's ink lies within 0.5 pt of the preview's, and
+  the other way round. 90.3% falls on exactly the same pixel.
+- That holds only with the layout's fonts. Without Calibri, 19.8% of the ink is within 0.5 pt,
+  and the preview says which fonts it replaced.
+- One page, no VAT at a rate above zero, and four of six repeating sections without records.
+  Page breaks, the known pagination difference and nested repeaters were not exercised.
+
 ## Fixtures
 
-Required: for report 1306, one posted invoice with three or more lines and VAT, as the layout,
-the dataset and the PDF of the same execution.
+| Fixture | What | In the repository |
+|---|---|---|
+| Layout | The layout the PDF was printed with: the invoice layout of Spike 1's Test C, with `CustomerAddress1` at 14 pt and the external template reference removed (`out/1306-C-fontsize14-noext.docx`) | No. It is derived from `tests/fixtures/bcapps/StandardSalesInvoice.docx`; the tests bind the dataset to that fixture |
+| Dataset | "Send to… XML Document" of report 1306 for posted sales invoice 103155, CRONUS NL, Business Central 29.1 sandbox, 2026-12-21 14:41 | Sanitized: `tests/fixtures/devsandbox/StandardSalesInvoice-103155.dataset.xml` |
+| Reference PDF | "Send to… PDF" of the same invoice, written by Aspose.Words for .NET 26.10 | No, as decided by the repository owner |
+| Fonts | Calibri and Segoe UI of the Windows installation | No |
 
-| Fixture | State |
-|---|---|
-| Layout | Present: `tests/fixtures/bcapps/StandardSalesInvoice.docx` |
-| Dataset from Business Central | **Missing** |
-| Reference PDF of the same execution | **Missing** |
-| Fonts | Calibri and Segoe UI, from the Windows installation; not in the repository |
+The invoice: customer and company address, header fields, five lines with different
+quantities and amounts, one VAT amount line, a total, a company logo. One page.
 
-The PDF of invoice 2330010 from [Spike 1's Test D](spike-01-wordcraft.md#test-d-business-central-rendering)
-does not qualify: one line, no VAT lines, and no dataset was saved with it.
+Deviations from the spike's requirements, stated plainly:
 
-Until the fixtures exist, the tests use two kinds of data and name them as such:
-
-- **The layout's own dataset part.** Microsoft's layout carries the dataset of report 1306 with
-  every column's name as its value and one record per data item. Its structure is genuine.
-- **Synthetic variations** of that part, made in the test code, with several invoice lines or a
-  missing column. They show that the mechanism works. They are not Business Central exports and
-  prove nothing about one.
-
-The dataset is to be sanitized before it is committed, and the reference PDF stays out of the
-repository (decided by the repository owner).
+- **The reference was printed with the modified layout, not the original.** The first address
+  line is 14 pt in the PDF. That layout had also been saved through WordCraft. The comparison
+  uses that same layout, so it is like for like, but it is not the original Microsoft layout.
+- **VAT is 0% on every line**, so there is VAT information but no VAT amount.
+- **Same execution** is taken on the word of the person who captured both; the XML states its
+  time, the PDF does not.
+- **Sanitized:** tenant, company and record identifiers, the user name and the salesperson's
+  name are replaced in the committed dataset (`tests/fixtures/README.md`). The comparison with
+  the PDF was made with the unsanitized export.
 
 ## What was built
 
@@ -45,26 +58,51 @@ layout.docx ──────────────────────�
 
 | Module | Does | Uses WordCraft |
 |---|---|---|
-| `dataset` | Reads a dataset, names the report it belongs to, describes data items, record counts and columns | No |
+| `dataset` | Reads a dataset, names its report, describes data items, record counts and columns | No |
 | `markup` | An XML tree that writes back the bytes it read, so a part changes only where it was changed | No |
-| `bind` | Fills a copy of the layout: text of bound controls, one item per record in repeating sections | No |
+| `bind` | Fills a copy of the layout: text of bound controls, pictures, one item per record in repeating sections | No |
 | `engine` | Draws the filled copy; reports replaced fonts | Yes |
 
 Commands: `rdrs dataset`, `rdrs fill`, and `rdrs pages --data`. The extension has a "Show"
-choice between design and data, and a "Choose dataset…" button. The layout file is never
-written; the filled document exists in memory, or where `rdrs fill` is told to put it.
+choice between design and data and a "Choose dataset…" button, and redraws when the layout or
+the dataset file changes. The layout file is never written; the filled document exists in
+memory, or where `rdrs fill` is told to put it.
 
-### Dataset shape
+### The dataset Business Central exports
 
-The parser reads one shape: the XML part a Word layout binds to. Root `NavWordReportXmlPart` in
-the namespace `urn:microsoft-dynamics-nav/reports/<name>/<id>/`; an element with child elements
-is a data item record, one without is a column. A column that is absent is *missing*; one that
-is present without text is *empty*. `rdrs dataset` counts both.
+"Send to… XML Document" writes a `ReportDataSet`, not the XML part a Word layout binds to:
 
-**Open:** what Business Central writes with "Send to… XML Document" is a different shape (root
-`ReportDataSet`). No such file has been seen in this project. The parser recognizes the root
-and refuses it with a message. Mapping it onto the Word shape is the first task once a real
-export exists, and may show that the two do not carry the same columns.
+```xml
+<ReportDataSet name="Standard Sales - Invoice" id="1306" language="nl-NL" formatRegion="nl-NL" wordMergeDataItem="Header">
+  <BCReportInformation>…</BCReportInformation>
+  <DataItems>
+    <DataItem name="Header" tableId="112" systemId="…">
+      <Columns><Column name="CompanyAddress1">CRONUS NL</Column>…</Columns>
+      <DataItems><DataItem name="Line" …>…</DataItem>…</DataItems>
+    </DataItem>
+  </DataItems>
+</ReportDataSet>
+```
+
+Observed in the one export:
+
+- It maps onto the Word shape one to one: a `DataItem` becomes an element with its name, a
+  `Column` a child element, nested `DataItems` nested elements. `BCReportInformation` already
+  has the Word shape.
+- **It does not name the layout namespace.** The report name is "Standard Sales - Invoice";
+  the namespace of the layout says `Standard_Sales_Invoice`. The dataset is therefore matched
+  to a layout by report id, and takes the layout's namespace.
+- Every column the layout binds to is present where the data item has a record. The export has
+  11 columns the layout of this fixture does not know, such as `QR_Code_Image`.
+- **A data item without records is absent**, not empty: `ReportTotalsLine`, `VATClauseLine`,
+  `LineFee`, `WorkDescriptionLines`, `PaymentReportingArgument`.
+- Values are formatted text: `1.005,80`, `23-09-22`, `30 December 2021`. Nothing has to be
+  formatted by the preview. Captions are columns too, in the language of the report run.
+- A picture is a column holding base64; here a JPEG of 600 × 300 pixels.
+
+`rdrs dataset` prints this structure with record counts, and for each column how often it is
+present and how often empty. A column that is absent is *missing*; one that is present without
+text is *empty*.
 
 ### Binding rules
 
@@ -73,73 +111,145 @@ export exists, and may show that the two do not carry the same columns.
 - The value becomes the text of the control's first text run, which keeps its formatting. Other
   text runs of the control are removed. A control without a run gets one, formatted from the
   control's `w:rPr`.
-- A repeating section gets one copy of its item per record its XPath selects. Inside copy *n*,
-  a binding written for the first record (`…/Line[1]/Qty[1]`) is read as `…/Line[n]/Qty[1]`.
-  Sections inside sections work the same way, to eight levels.
+- A repeating section gets one copy of its item per record its XPath selects; none for none.
+  Inside copy *n*, a binding written for the first record (`…/Line[1]/Qty[1]`) is read as
+  `…/Line[n]/Qty[1]`. Sections inside sections work the same way, to eight levels.
+- A picture control gets the picture of the dataset in place of the layout's placeholder, in a
+  frame as large as fits the placeholder's frame with the picture's proportions.
 - **A binding that selects nothing is reported and the control is shown empty.** No other value
   is put in its place.
-- A dataset for another report is refused.
+- A dataset for a report with another id is refused.
 
-Not filled, and reported per control: **picture controls** (the company logo, the payment
-service logo). They keep the layout's placeholder.
+Reported and left as the layout has it: a picture control whose column is empty (what
+Business Central draws then was not observed), a picture inside a repeating section, a value
+that is not a picture.
 
-Not handled, and not reported: line breaks inside a value; fields outside content controls
-(page numbers are Word fields and are left to the renderer).
+Not handled, and not reported: line breaks inside a value.
 
-## Evidence so far
+## Results
 
-All in `tests/spike_04.rs` unless stated.
+### Data correctness
+
+By hand, with the unsanitized export: the words of the reference PDF (MuPDF text extraction)
+against the words of the filled document's body, first-page header and first-page footer.
+
+| | |
+|---|---|
+| Words in the reference PDF | 163 |
+| Words in the filled document | 163 |
+| Differences | One: the PDF says `1 / 1` where the filled document's markup says `1 / 2` |
+
+That one is the page count field. The layout stores a stale result for it; the renderer
+computes the field, and the drawn preview shows `1 / 1` like the PDF.
+
+- 123 controls filled, among them the logo. None unresolved, none unsupported.
+- Five line rows, in dataset order, with item number, description, date, quantity, unit, price,
+  VAT % and amount as in the PDF.
+- Customer and company address, header fields and the total `5.328,30` as in the PDF.
+- Repeating sections without records leave no row, as in the PDF.
+
+In the test suite, on the sanitized dataset:
+`a_dataset_captured_from_business_central_fills_the_invoice` asserts these values. It cannot
+assert agreement with the PDF, which is not in the repository.
+
+### Visual fidelity
+
+Reference: the PDF rasterized by MuPDF at 2 pixels per point. Preview: `rdrs pages --data` at
+the same scale, with Calibri. Both thresholded to ink and no ink. The three images are in
+`out/spike4/comparison/`, which is not committed.
+
+| | With Calibri | Without (DejaVu Sans) |
+|---|---|---|
+| Pages | 1, reference 1 | 1 |
+| Reference ink within 0.5 pt of preview ink | 100.0% | 19.8% |
+| Preview ink within 0.5 pt of reference ink | 100.0% | 15.2% |
+| Ink on exactly the same pixel | 90.3% | not measured |
+| Fonts reported as replaced | none | Calibri, Calibri Light |
+
+Observed differences, with Calibri:
+
+| Difference | Cause |
+|---|---|
+| "ti" in "Description" and "Quantity" is drawn as a ligature | WordCraft applies the font's standard ligatures; Aspose does not. The words are a fraction of a point narrower |
+| Anti-aliasing at glyph edges | Two rasterizers. This is the 9.7% not on the same pixel |
+
+Nothing else differs: no clipped text, no missing or doubled content, no shifted block.
+
+Before pictures were filled, the whole body sat 17.5 pt lower than in the reference, because
+the layout's square logo placeholder made the header taller than the logo does. Filling the
+picture and sizing its frame removed the difference. The sizing rule was inferred from this one
+logo.
+
+### Earlier evidence, still valid
+
+In `tests/spike_04.rs`, on the layout's own dataset part and on synthetic variations of it.
+Synthetic data shows that the mechanism works and nothing about Business Central.
 
 | Claim | Evidence | Data |
 |---|---|---|
-| The engine follows the same bindings Word did | Filling the invoice layout with its own dataset part gives a document that the Spike 1 comparison finds **lossless** against the layout: 94 controls bound, 6 repeating sections, none unresolved | Layout's own |
-| Several records give several rows, in order | Three lines: item numbers, descriptions and quantities appear in three rows in dataset order; two table rows more than the layout; grid columns and table count unchanged; no element lost | Synthetic |
-| Empty is not missing | An empty description is shown empty and not reported. A missing one is reported with its XPath, shown empty, and the next record's value stays in its own row | Synthetic |
-| An empty collection does not crash | No lines: no rows, and the document renders. The column headings are reported unresolved, because the layout binds them to columns of the first line record | Synthetic |
-| Wrong dataset | A dataset of report 99000789 against the invoice layout is refused, naming both reports | Layout's own |
-| Malformed or foreign XML | Refused with a reason (`dataset` unit tests) | Synthetic |
-| Five nested repeating sections | The binding engine fills all five. WordCraft then loses the innermost, as in [Spike 1](spike-01-wordcraft.md#the-same-test-on-384-layouts): the preview of that report is wrong | Layout's own |
-| The extension passes a dataset and reports problems | `extension/`: 5 tests | Synthetic |
-
-**Not shown by any of this:** that the values match what Business Central prints, that a real
-dataset has the columns the layout binds to, how amounts and dates are formatted in an export,
-and how the result compares with a reference PDF. Section 6 of the spike (fidelity) has not
-started.
+| The engine follows the same bindings Word did | Filling the invoice layout with its own dataset part gives a document the Spike 1 comparison finds lossless against the layout | Layout's own |
+| Empty is not missing | An empty description is shown empty and not reported; a missing one is reported with its XPath, and the next record's value stays in its own row | Synthetic |
+| No records at all | No rows, and the document renders. The column headings are then unresolved, because the layout binds them to columns of the first line record | Synthetic |
+| Wrong dataset | A dataset of report 99000789 is refused for the invoice layout, naming both reports | Layout's own |
+| Malformed XML, foreign XML, an export without names | Refused with a reason (`dataset` unit tests) | Synthetic |
+| Five nested repeating sections | The binding engine fills all five. WordCraft then loses the innermost, as in [Spike 1](spike-01-wordcraft.md#the-same-test-on-384-layouts): a preview of that report is wrong | Layout's own |
+| The extension passes a dataset on and reports problems | `extension/`: 5 tests | Synthetic |
 
 ## Performance
 
-Release build, invoice layout, three lines (synthetic), two pages at 2 pixels per point, 12
-font files. Three runs.
+Release build, the captured dataset (79 KB), one page at 2 pixels per point, 12 font files.
+Three runs each.
 
-| Step | Time |
-|---|---|
-| Dataset parsing | 0.4 to 0.6 ms |
-| Binding, including reading and rewriting the package | 26 to 33 ms |
-| Reading the filled document, layout and drawing | 104 to 150 ms |
-| Whole process, data preview | 0.15 to 0.19 s |
-| Whole process, design preview | 0.13 to 0.15 s |
+| Step | Data preview | Design preview |
+|---|---|---|
+| Dataset parsing | 0.7 to 1.0 ms | |
+| Binding, including reading and rewriting the package | 25 to 29 ms | |
+| Reading the document, layout and drawing | 66 to 72 ms | 105 to 109 ms |
+| Whole process | 0.11 s | 0.12 to 0.13 s |
+| Peak memory | 76 MB | 75 MB |
 
-Peak memory 76 MB, against 75 MB for the design preview. Most of the binding time is the
-inventory of the layout, which is made to find its dataset part; nothing was optimized. The
-extension's own refresh time, from file change to pages on screen, was not measured.
+The data preview draws one page where the design preview draws two, which is why it is not
+slower. Most of the binding time is the inventory of the layout, made to find its dataset
+part; nothing was optimized. The time from a file change to pages on screen in VS Code was not
+measured.
 
 ## Known limits
 
-- Report 1306 only was exercised. Report 99000789 shows the engine's limit.
-- Pictures are not filled.
-- Page breaks are WordCraft's ([Spike 2](spike-02-preview.md#test-b-compare-with-word)).
-- A replaced font is now reported by `rdrs pages` and shown in the preview. Under WSL the
-  extension supplies the common Office fonts, so the warning has not been seen for the invoice.
-- The Data preview in the extension has been tested through its renderer module, not looked at
-  inside VS Code.
+- **One invoice, one page.** No page break was rendered. WordCraft paginated the design view of
+  this layout differently from Word ([Spike 2](spike-02-preview.md#test-b-compare-with-word));
+  whether that shows with data is unknown.
+- **One report.** Report 99000789 with its nested repeaters previews wrongly.
+- **Fonts.** Without the layout's fonts the preview is not usable for judging layout. It says
+  so. Under WSL the extension supplies the common Office fonts.
+- **Pictures:** one picture, outside a repeating section. The frame rule is inferred.
+- **Empty repeating sections** were compared with Business Central (four of them). Empty
+  picture columns and missing columns were not.
+- **Ligatures** differ from Business Central.
+- **The Data view in the extension** was tested through its renderer module. One error was
+  reported from inside VS Code and fixed (a duplicate `xml:space` attribute); the corrected
+  view has not been confirmed there.
 
-## To finish the spike
+## Recommendation
 
-1. Capture the dataset and the PDF of one posted invoice (three or more lines, VAT) in
-   DEVSANDBOX, with the layout `1306-A-original-noext`.
-2. Read that dataset. If it is a `ReportDataSet` export, write the mapping and record what it
-   lacks.
-3. Sanitize the dataset and commit it with a test of the values.
-4. Compare the rendered pages with the PDF: values, line count and order, totals, page count,
-   differences. Write the comparison report.
-5. Record GO, CONDITIONAL GO or NO-GO.
+**GO: the invoice is populated correctly, the repeater works, and the visual differences are
+understood and acceptable for a development preview.**
+
+- Data correctness, the mandatory part, holds word for word on a real export.
+- Fidelity is far better than a development preview needs, when the fonts are there.
+- The binding engine is about 550 lines on the layout's own XML and needs nothing from WordCraft.
+- It is fast enough to redraw on every save.
+
+What this GO does not cover, and what the next experiment should take on:
+
+1. A multi-page invoice, where pagination can differ.
+2. An invoice with VAT clauses, fees or a work description, so the other repeating sections
+   have records.
+3. A second report.
+
+## Next experiment
+
+**Spike 5: the same comparison on an invoice that breaks across pages and fills the other
+repeating sections**, printed with the original layout. It tests the one known weakness of the
+renderer, pagination, with data.
+
+Not started.

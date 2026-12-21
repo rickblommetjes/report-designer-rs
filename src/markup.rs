@@ -105,10 +105,19 @@ impl Element {
         self.children.push(node);
     }
 
-    /// Adds `name="value"` to the start tag unless the tag already has the attribute.
-    /// `name` is written as given and must use a prefix the document declares.
-    pub fn add_attr(&mut self, resolved: &str, name: &str, value: &str) {
-        if self.attr(resolved).is_some() {
+    /// Adds `name="value"` to the start tag unless the tag already has an attribute written
+    /// with that name. `name` must use a prefix the document declares.
+    pub fn add_attr(&mut self, name: &str, value: &str) {
+        let written = format!(" {name}=");
+        if self
+            .open
+            .windows(written.len())
+            .any(|w| w == written.as_bytes())
+            || self
+                .open
+                .windows(name.len() + 1)
+                .any(|w| w[0].is_ascii_whitespace() && &w[1..] == name.as_bytes())
+        {
             return;
         }
         let at = self.open.len() - if self.close.is_empty() { 2 } else { 1 };
@@ -116,7 +125,42 @@ impl Element {
             at..at,
             format!(" {name}=\"{}\"", escape(value).replace('"', "&quot;")).into_bytes(),
         );
-        self.attrs.push((resolved.to_string(), value.to_string()));
+    }
+
+    /// Gives an attribute the tag is written with a new value. `name` is the name as written.
+    /// Returns false, changing nothing, if the tag has no such attribute.
+    pub fn set_attr(&mut self, name: &str, value: &str) -> bool {
+        let written = format!(" {name}=");
+        let Some(at) = self
+            .open
+            .windows(written.len())
+            .position(|w| w == written.as_bytes())
+        else {
+            return false;
+        };
+        let start = at + written.len();
+        let Some(quote) = self
+            .open
+            .get(start)
+            .copied()
+            .filter(|q| *q == b'"' || *q == b'\'')
+        else {
+            return false;
+        };
+        let Some(length) = self.open[start + 1..].iter().position(|b| *b == quote) else {
+            return false;
+        };
+        let escaped = escape(value).replace('"', "&quot;").replace('\'', "&apos;");
+        self.open
+            .splice(start + 1..start + 1 + length, escaped.into_bytes());
+        if let Some(attr) = self
+            .attrs
+            .iter_mut()
+            .find(|(k, _)| k == name || k.rsplit(':').next() == Some(name))
+        {
+            attr.1 = value.to_string();
+        }
+        true
     }
 
     pub fn write(&self, out: &mut Vec<u8>) {
@@ -248,13 +292,31 @@ mod tests {
         let mut document = Document::parse(SAMPLE.as_bytes()).unwrap();
         let t = document.root.child_mut("w:t").unwrap();
         t.set_text("a<b");
-        t.add_attr("xml:space", "xml:space", "preserve");
-        t.add_attr("xml:space", "xml:space", "default");
+        t.add_attr("xml:space", "preserve");
+        t.add_attr("xml:space", "default");
+        let mut kept =
+            Document::parse(b"<a><t xml:space=\"preserve\"> x</t><t xml:space = 'preserve'/></a>")
+                .unwrap();
+        kept.root
+            .elements_mut()
+            .for_each(|t| t.add_attr("xml:space", "preserve"));
+        assert_eq!(
+            kept.to_bytes(),
+            b"<a><t xml:space=\"preserve\"> x</t><t xml:space = 'preserve'/></a>"
+        );
         document
             .root
             .child_mut("w:t")
             .unwrap()
             .append(Node::Raw(b"!".to_vec()));
+        let mut sized = Document::parse(b"<a cx='1' cy = \"2\" x=\"3\"/>").unwrap();
+        assert!(
+            sized.root.set_attr("cx", "10")
+                && sized.root.set_attr("x", "30")
+                && !sized.root.set_attr("cy", "20")
+        );
+        assert_eq!(sized.to_bytes(), b"<a cx='10' cy = \"2\" x=\"30\"/>");
+        assert_eq!(sized.root.attr("cx"), Some("10"));
         let mut empty = Document::parse(b"<a><b x='1'/></a>").unwrap();
         empty
             .root

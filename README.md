@@ -9,14 +9,14 @@ no Business Central integration.
 
 ## Status
 
-Three spikes are complete and a fourth is in progress.
+Four spikes are complete.
 
 | Spike | Question | Result |
 |---|---|---|
 | [1](docs/spike-01-wordcraft.md) | Can WordCraft load, change and save a Business Central layout without breaking it? | Conditional go |
 | [2](docs/spike-02-preview.md) | Can WordCraft's layout and rendering draw a layout as page images, used as libraries? | Go for a read-only viewer |
 | [3](docs/spike-03-viewer.md) | Can a thin VS Code extension show a layout and follow changes to the file? | Yes: a layout opens as pages in VS Code under WSL |
-| [4](docs/spike-04-data-preview.md) | Can a layout be filled with a captured report dataset and previewed faithfully? | In progress: filling works on sample and synthetic data; no Business Central dataset or reference PDF yet |
+| [4](docs/spike-04-data-preview.md) | Can a layout be filled with a captured report dataset and previewed faithfully? | Go for a development preview: one real invoice matches Business Central's PDF word for word and within 0.5 pt |
 
 ### Spike 1
 
@@ -82,7 +82,7 @@ tests/
   spike_01.rs    Spike 1: Tests A, B and C against real layouts
   spike_02.rs    Spike 2: rendering a layout page
   spike_04.rs    Spike 4: filling a layout with a dataset
-  fixtures/      public Business Central layouts, with their license
+  fixtures/      public Business Central layouts, and one sanitized dataset
 docs/
   architecture.md
   spike-01-wordcraft.md
@@ -163,9 +163,9 @@ findings stay true to the pinned revision.
   Without them WordCraft substitutes another font and text wraps differently. `--fonts` adds a
   directory of font files.
 - **Page breaks are WordCraft's** and can differ from Word's and Business Central's.
-- **Filling with data is unproven against Business Central.** It reads one dataset shape, the
-  XML part of a Word layout, and not yet the file Business Central exports. Pictures are not
-  filled. No result has been compared with a Business Central PDF.
+- **Filling with data was compared with Business Central once**: report 1306, one invoice with
+  five lines on one page. Multi-page output, other reports and nested repeating sections are
+  untested or known to fail.
 - **One kind of change.** `modify` sets the font size of a whole body paragraph.
 - **The checks are structural.** They compare XML, not rendered pages. A formatting change that
   keeps the same elements and attribute values in another place would pass.
@@ -173,7 +173,7 @@ findings stay true to the pinned revision.
   position, which is what the layouts use.
 - **WordCraft is pinned to one revision** and has no release. A newer revision may behave
   differently.
-- **Two fixtures.** The 384-layout run in the findings was done once, outside the test suite.
+- **Two layout fixtures and one dataset.** The 384-layout run in the findings was done once, outside the test suite.
 
 ## Non-goals
 

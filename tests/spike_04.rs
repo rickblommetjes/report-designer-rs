@@ -1,8 +1,8 @@
 //! Spike 4: filling a layout with a dataset (see `docs/spike-04-data-preview.md`).
 //!
-//! No dataset captured from Business Central is in the repository yet. These tests use two
-//! kinds of data and keep them apart:
+//! These tests use three kinds of data and keep them apart:
 //!
+//! - a dataset captured from Business Central, sanitized (`tests/fixtures/README.md`);
 //! - the dataset part Microsoft's layout carries itself: genuine structure, with each column's
 //!   name as its value and one record per data item;
 //! - **synthetic** variations of it, made here, to exercise repeating and missing values.
@@ -112,6 +112,7 @@ fn filling_a_layout_with_its_own_sample_data_changes_nothing() {
         .iter()
         .map(|i| i.control.as_str())
         .collect();
+    // The sample data holds no pictures, so the placeholders stay.
     assert_eq!(
         pictures,
         [
@@ -295,4 +296,95 @@ fn nested_repeating_sections_are_filled_but_the_renderer_still_loses_the_innermo
     // WordCraft does not: the loss found in Spike 1 applies to the filled document as well.
     let saved = Inventory::of(&engine::round_trip(&filled.docx).unwrap()).unwrap();
     assert_eq!(saved.summary.repeating_sections, 4);
+}
+
+#[test]
+fn a_dataset_captured_from_business_central_fills_the_invoice() {
+    let layout = fixture(INVOICE);
+    let export = fixture("tests/fixtures/devsandbox/StandardSalesInvoice-103155.dataset.xml");
+    let dataset = Dataset::parse(&export).unwrap();
+    assert_eq!(
+        (
+            dataset.report.report_id.as_str(),
+            dataset.namespace.as_deref()
+        ),
+        ("1306", None)
+    );
+
+    let filled = bind::fill(&layout, &dataset).unwrap();
+    assert!(
+        filled.report.unresolved.is_empty(),
+        "{:?}",
+        filled.report.unresolved
+    );
+    assert!(
+        filled.report.unsupported.is_empty(),
+        "{:?}",
+        filled.report.unsupported
+    );
+    assert_eq!(filled.report.bound, 123);
+    let records: Vec<_> = filled
+        .report
+        .repeaters
+        .iter()
+        .map(|r| (r.control.trim_start_matches("#Nav: /Header/"), r.records))
+        .collect();
+    assert_eq!(
+        records,
+        [
+            ("WorkDescriptionLines", 0),
+            ("Line", 5),
+            ("ReportTotalsLine", 0),
+            ("VATClauseLine", 0),
+            ("LineFee", 0),
+            ("PaymentReportingArgument", 0)
+        ]
+    );
+
+    let column = |name: &str| texts(&filled.docx, &format!("#Nav: /Header/{name}"));
+    assert_eq!(
+        column("DocumentNo"),
+        ["103155", "103155"],
+        "title of the first and of following pages"
+    );
+    assert_eq!(column("CustomerAddress1"), ["School of Fine Art"]);
+    assert_eq!(column("CompanyAddress1"), ["CRONUS NL"]);
+    assert_eq!(
+        column("Line/ItemNo_Line"),
+        ["1896-S", "1936-S", "1972-S", "1988-S", "2000-S"]
+    );
+    assert_eq!(column("Line/Quantity_Line"), ["3", "5", "2", "2", "3"]);
+    assert_eq!(
+        column("Line/UnitPrice"),
+        ["1.005,80", "193,70", "191,00", "193,70", "191,00"]
+    );
+    assert_eq!(column("Line/VATPct_Line"), ["0", "0", "0", "0", "0"]);
+    assert_eq!(
+        column("Line/LineAmount_Line"),
+        ["3.017,40", "968,50", "382,00", "387,40", "573,00"]
+    );
+    assert_eq!(column("Totals/TotalAmountExclInclVAT"), ["5.328,30"]);
+
+    // The company logo replaces the placeholder, in a frame of its own proportions (2:1).
+    let package = Package::read(&filled.docx).unwrap();
+    assert!(
+        package
+            .get("word/media/image2.bin")
+            .unwrap()
+            .starts_with(&[0xFF, 0xD8]),
+        "a JPEG"
+    );
+    let header = String::from_utf8(package.get("word/header2.xml").unwrap().to_vec()).unwrap();
+    assert!(
+        header.contains(r#"<wp:extent cx="1080000" cy="540000""#),
+        "{header}"
+    );
+
+    assert_eq!(layout, fixture(INVOICE));
+    assert!(
+        !engine::render_pages(&filled.docx, 1.0)
+            .unwrap()
+            .pages
+            .is_empty()
+    );
 }

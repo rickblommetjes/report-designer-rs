@@ -1,19 +1,29 @@
 //! A captured Business Central report dataset.
 //!
 //! The dataset is held in the shape a Word layout binds to: a `NavWordReportXmlPart` element in
-//! the report's namespace, with one child element per data item record and per column. Nothing
-//! here knows about Word markup or about the renderer.
+//! the report's namespace, with one child element per data item record and per column. Two
+//! files are read into it:
+//!
+//! - that shape itself, as the dataset part of a layout has it;
+//! - what Business Central writes with "Send to… XML Document": a `ReportDataSet` with
+//!   `DataItem` and `Column` elements that carry their names in a `name` attribute.
+//!
+//! Nothing here knows about Word markup or about the renderer.
 
 use serde::Serialize;
 
 use crate::Error;
 use crate::inventory::{BcDataset, bc_dataset};
-use crate::xml::{self, Element};
+use crate::xml::{self, Element, Node};
 
 #[derive(Debug, Clone)]
 pub struct Dataset {
     pub root: Element,
     pub report: BcDataset,
+    /// The namespace layout bindings must use to reach this dataset. An export from Business
+    /// Central does not state it; it then counts as the dataset of any layout of the report
+    /// with the same id.
+    pub namespace: Option<String>,
 }
 
 /// A data item: how many records it has under its parent records, and what they hold.
@@ -42,20 +52,38 @@ impl Dataset {
         let root = xml::parse(bytes)
             .map_err(|e| Error::Data(format!("the file is not well-formed XML: {e}")))?;
         match bc_dataset(&root) {
-            Some(report) => Ok(Dataset { root, report }),
-            None if root.local == "ReportDataSet" => Err(Error::Data(
-                "this is a report dataset as `Send to… XML Document` writes it (root `ReportDataSet`); only the Word XML part shape is read so far".into(),
-            )),
+            Some(report) => Ok(Dataset {
+                namespace: root.namespace.clone(),
+                root,
+                report,
+            }),
+            None if root.name == "ReportDataSet" => from_export(&root),
             None => Err(Error::Data(format!(
-                "not a Business Central Word report dataset: the root is `{}`, expected `NavWordReportXmlPart` in a `urn:microsoft-dynamics-nav/reports/<name>/<id>/` namespace",
+                "not a Business Central report dataset: the root is `{}`, expected `ReportDataSet`, or `NavWordReportXmlPart` in a `urn:microsoft-dynamics-nav/reports/<name>/<id>/` namespace",
                 root.name
             ))),
         }
     }
 
-    /// The namespace layout bindings must use to reach this dataset.
-    pub fn namespace(&self) -> &str {
-        self.root.namespace.as_deref().unwrap_or_default()
+    /// The dataset with every element in `namespace`, for bindings written against it.
+    pub fn in_namespace(&self, namespace: &str) -> Element {
+        fn rename(element: &Element, namespace: &str) -> Element {
+            Element {
+                name: format!("{{{namespace}}}{}", element.local),
+                namespace: Some(namespace.to_string()),
+                local: element.local.clone(),
+                attrs: Vec::new(),
+                children: element
+                    .children
+                    .iter()
+                    .map(|node| match node {
+                        Node::Element(child) => Node::Element(rename(child, namespace)),
+                        Node::Text(text) => Node::Text(text.clone()),
+                    })
+                    .collect(),
+            }
+        }
+        rename(&self.root, namespace)
     }
 
     /// The structure of the dataset: data items, their record counts and their columns.
@@ -67,6 +95,82 @@ impl Dataset {
         add_record(&mut item, &self.root);
         item
     }
+}
+
+fn plain(local: &str, children: Vec<Node>) -> Element {
+    Element {
+        name: local.to_string(),
+        namespace: None,
+        local: local.to_string(),
+        attrs: Vec::new(),
+        children,
+    }
+}
+
+/// Reads a `ReportDataSet`: `DataItems/DataItem[@name]` with `Columns/Column[@name]` and nested
+/// `DataItems`. Other children of the root, such as `BCReportInformation`, already have the
+/// shape of the Word part and are taken as they are.
+fn from_export(root: &Element) -> Result<Dataset, Error> {
+    let id = root
+        .attr("id")
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| Error::Data("the `ReportDataSet` has no report `id`".into()))?;
+    let mut children = Vec::new();
+    for child in root.elements() {
+        if child.name == "DataItems" {
+            records(child, &mut children)?;
+        } else {
+            children.push(Node::Element(child.clone()));
+        }
+    }
+    let report = BcDataset {
+        report_name: root.attr("name").unwrap_or_default().to_string(),
+        report_id: id.to_string(),
+    };
+    Ok(Dataset {
+        root: plain("NavWordReportXmlPart", children),
+        report,
+        namespace: None,
+    })
+}
+
+fn records(data_items: &Element, out: &mut Vec<Node>) -> Result<(), Error> {
+    for item in data_items.elements() {
+        let name = |e: &Element| {
+            e.attr("name")
+                .filter(|n| !n.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| Error::Data(format!("a `{}` has no `name`", e.name)))
+        };
+        if item.name != "DataItem" {
+            return Err(Error::Data(format!(
+                "unexpected `{}` among data items",
+                item.name
+            )));
+        }
+        let mut children = Vec::new();
+        for part in item.elements() {
+            match part.name.as_str() {
+                "Columns" => {
+                    for column in part.elements() {
+                        children.push(Node::Element(plain(
+                            &name(column)?,
+                            vec![Node::Text(column.text())],
+                        )));
+                    }
+                }
+                "DataItems" => records(part, &mut children)?,
+                other => {
+                    return Err(Error::Data(format!(
+                        "unexpected `{other}` in data item `{}`",
+                        name(item)?
+                    )));
+                }
+            }
+        }
+        out.push(Node::Element(plain(&name(item)?, children)));
+    }
+    Ok(())
 }
 
 /// An element with child elements is a data item record; one without is a column.
@@ -120,9 +224,9 @@ mod tests {
             (
                 dataset.report.report_name.as_str(),
                 dataset.report.report_id.as_str(),
-                dataset.namespace()
+                dataset.namespace.as_deref()
             ),
-            ("Demo", "50100", NS)
+            ("Demo", "50100", Some(NS))
         );
         let header = &dataset.describe().data_items[0];
         assert_eq!(
@@ -157,8 +261,35 @@ mod tests {
         let message = |xml: &str| Dataset::parse(xml.as_bytes()).unwrap_err().to_string();
         assert!(message("<NavWordReportXmlPart><a/>").contains("not well-formed"));
         assert!(message("<Sources xmlns='urn:x'/>").contains("the root is `{urn:x}Sources`"));
-        assert!(
-            message("<ReportDataSet name='x' id='1'/>").contains("only the Word XML part shape")
+        assert!(message("<ReportDataSet name='x'/>").contains("no report `id`"));
+        assert!(message("<ReportDataSet id='1'><DataItems><DataItem><Columns/></DataItem></DataItems></ReportDataSet>").contains("a `DataItem` has no `name`"));
+    }
+
+    #[test]
+    fn an_export_is_read_into_the_shape_layouts_bind_to() {
+        // SYNTHETIC, in the structure of a "Send to… XML Document" export.
+        let export = r#"<ReportDataSet name="Demo Report" id="50100"><BCReportInformation><ReportMetadata><ReportId>50100</ReportId></ReportMetadata></BCReportInformation><DataItems><DataItem name="Header" tableId="1"><Columns><Column name="No">1</Column><Column name="Note"></Column></Columns><DataItems><DataItem name="Line"><Columns><Column name="Qty">2</Column></Columns></DataItem><DataItem name="Line"><Columns><Column name="Qty">3</Column></Columns></DataItem></DataItems></DataItem></DataItems></ReportDataSet>"#;
+        let dataset = Dataset::parse(export.as_bytes()).unwrap();
+        assert_eq!(
+            (
+                dataset.report.report_id.as_str(),
+                dataset.namespace.as_deref()
+            ),
+            ("50100", None)
+        );
+        let root = dataset.in_namespace(NS);
+        assert_eq!(
+            root.canonical().replace(&format!("{{{NS}}}"), ""),
+            "<NavWordReportXmlPart><BCReportInformation><ReportMetadata><ReportId>50100</ReportId></ReportMetadata></BCReportInformation><Header><No>1</No><Note/><Line><Qty>2</Qty></Line><Line><Qty>3</Qty></Line></Header></NavWordReportXmlPart>"
+        );
+        let header = &dataset.describe().data_items[1];
+        assert_eq!(
+            (
+                header.fields[1].present,
+                header.fields[1].empty,
+                header.data_items[0].records
+            ),
+            (1, 1, 2)
         );
     }
 }

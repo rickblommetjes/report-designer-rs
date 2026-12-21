@@ -12,7 +12,7 @@ use crate::Error;
 use crate::dataset::Dataset;
 use crate::inventory::Inventory;
 use crate::markup::{Document, Element, Node, escape};
-use crate::package::{self, Package};
+use crate::package::{self, Package, Relationship};
 use crate::xml::{self, parse_prefix_mappings, xpath_select};
 
 /// Repeating sections nested deeper than this are left as they are and reported.
@@ -61,7 +61,16 @@ pub fn fill(layout: &[u8], dataset: &Dataset) -> Result<Filled, Error> {
         .ok_or_else(|| {
             Error::Data("the layout has no Business Central dataset part to bind to".into())
         })?;
-    if expected.root_namespace.as_deref() != Some(dataset.namespace()) {
+    let layout_report = expected
+        .business_central
+        .as_ref()
+        .map(|r| r.report_id.as_str());
+    let layout_namespace = expected.root_namespace.clone().unwrap_or_default();
+    let fits = match &dataset.namespace {
+        Some(namespace) => *namespace == layout_namespace,
+        None => layout_report == Some(dataset.report.report_id.as_str()),
+    };
+    if !fits {
         let report = expected
             .business_central
             .as_ref()
@@ -73,7 +82,10 @@ pub fn fill(layout: &[u8], dataset: &Dataset) -> Result<Filled, Error> {
         )));
     }
 
+    let data = dataset.in_namespace(&layout_namespace);
     let mut package = Package::read(layout)?;
+    let relationships = package.relationships()?;
+    let mut media = Vec::new();
     let mut report = BindReport::default();
     for entry in &mut package.entries {
         let lower = entry.name.to_ascii_lowercase();
@@ -89,7 +101,9 @@ pub fn fill(layout: &[u8], dataset: &Dataset) -> Result<Filled, Error> {
             continue;
         }
         let mut binder = Binder {
-            data: &dataset.root,
+            data: &data,
+            relationships: &relationships,
+            media: &mut media,
             part: &entry.name,
             indexes: Vec::new(),
             report: &mut report,
@@ -110,6 +124,15 @@ pub fn fill(layout: &[u8], dataset: &Dataset) -> Result<Filled, Error> {
             entry.bytes = document.to_bytes();
         }
     }
+    for (part, bytes) in media {
+        if let Some(entry) = package
+            .entries
+            .iter_mut()
+            .find(|e| e.name.eq_ignore_ascii_case(&part))
+        {
+            entry.bytes = bytes;
+        }
+    }
     Ok(Filled {
         docx: package::write(&package.entries)?,
         report,
@@ -119,6 +142,9 @@ pub fn fill(layout: &[u8], dataset: &Dataset) -> Result<Filled, Error> {
 struct Binder<'a> {
     data: &'a xml::Element,
     part: &'a str,
+    relationships: &'a [Relationship],
+    /// Media parts to replace: part name and new bytes.
+    media: &'a mut Vec<(String, Vec<u8>)>,
     /// The record each enclosing repeating section is at: its XPath and a position from 1.
     indexes: Vec<(String, usize)>,
     report: &'a mut BindReport,
@@ -200,8 +226,7 @@ impl Binder<'_> {
         if bound.repeating {
             self.repeat(sdt, &bound);
         } else if bound.picture {
-            let issue = self.issue(&bound, "picture controls are not filled");
-            self.report.unsupported.push(issue);
+            self.picture(sdt, &bound);
         } else {
             let value = match xpath_select(self.data, &bound.xpath, &bound.prefixes).first() {
                 Some(element) => {
@@ -216,6 +241,77 @@ impl Binder<'_> {
             };
             set_value(sdt, &value);
         }
+    }
+
+    /// Puts the picture the dataset holds, as base64, into the media part the control shows, and
+    /// sizes the frame to the picture: as large as fits the frame the layout gives it.
+    fn picture(&mut self, sdt: &mut Element, bound: &Bound) {
+        let refuse = |binder: &mut Self, reason: &str| {
+            let issue = binder.issue(bound, reason);
+            binder.report.unsupported.push(issue);
+        };
+        if !self.indexes.is_empty() {
+            return refuse(self, "pictures inside repeating sections are not filled");
+        }
+        let Some(value) = xpath_select(self.data, &bound.xpath, &bound.prefixes)
+            .first()
+            .map(|e| e.text())
+        else {
+            let issue = self.issue(bound, "the XPath selects nothing in the dataset");
+            self.report.unresolved.push(issue);
+            return;
+        };
+        let Some(content) = sdt.child_mut("w:sdtContent") else {
+            return;
+        };
+        if value.trim().is_empty() {
+            // What Business Central draws for a picture without data was not observed.
+            return refuse(
+                self,
+                "the dataset holds no picture; the placeholder of the layout is kept",
+            );
+        }
+        let Some(bytes) = base64(&value) else {
+            return refuse(self, "the value is not base64");
+        };
+        let Some((width, height)) = image_size(&bytes) else {
+            return refuse(self, "the value is not a PNG, JPEG, GIF or BMP picture");
+        };
+        let mut embed = None;
+        find(content, &mut |e| {
+            if e.name == "a:blip" && embed.is_none() {
+                embed = e.attr("r:embed").map(str::to_string);
+            }
+        });
+        let target = embed
+            .and_then(|id| {
+                self.relationships
+                    .iter()
+                    .find(|r| r.source_part == self.part && r.id == id)
+            })
+            .and_then(|r| r.resolved.clone());
+        let Some(target) = target else {
+            return refuse(self, "the control has no embedded picture to replace");
+        };
+        // The frame keeps the picture's proportions inside the box the layout drew.
+        find_mut(content, &mut |e| {
+            if !matches!(e.name.as_str(), "wp:extent" | "a:ext") {
+                return;
+            }
+            let side = |name: &str| e.attr(name).and_then(|v| v.parse::<u64>().ok());
+            if let (Some(cx), Some(cy)) = (side("cx"), side("cy")) {
+                let (w, h) = (u64::from(width), u64::from(height));
+                let (cx, cy) = if cx * h <= cy * w {
+                    (cx, cx * h / w)
+                } else {
+                    (cy * w / h, cy)
+                };
+                e.set_attr("cx", &cx.to_string());
+                e.set_attr("cy", &cy.to_string());
+            }
+        });
+        self.media.push((target, bytes));
+        self.report.bound += 1;
     }
 
     fn repeat(&mut self, sdt: &mut Element, bound: &Bound) {
@@ -323,7 +419,7 @@ fn place(element: &mut Element, value: &str, placed: &mut bool) {
             Node::Element(t) if t.name == "w:t" => {
                 if first {
                     t.set_text(value);
-                    t.add_attr("xml:space", "xml:space", "preserve");
+                    t.add_attr("xml:space", "preserve");
                 }
                 std::mem::take(&mut first)
             }
@@ -348,5 +444,110 @@ fn append_to_first_paragraph(element: &mut Element, node: &mut Option<Node>) {
         if node.is_some() {
             append_to_first_paragraph(child, node);
         }
+    }
+}
+
+fn find<'a>(element: &'a Element, visit: &mut dyn FnMut(&'a Element)) {
+    visit(element);
+    for child in element.elements() {
+        find(child, visit);
+    }
+}
+
+fn find_mut(element: &mut Element, visit: &mut dyn FnMut(&mut Element)) {
+    visit(element);
+    for child in element.elements_mut() {
+        find_mut(child, visit);
+    }
+}
+
+/// Decodes standard base64, ignoring white space. `None` if the text is anything else.
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut buffer, mut bits) = (0u32, 0);
+    for byte in text.bytes().filter(|b| !b.is_ascii_whitespace()) {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => continue,
+            _ => return None,
+        };
+        buffer = (buffer << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Width and height in pixels of a PNG, JPEG, GIF or BMP.
+fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let be16 = |at: usize| {
+        bytes
+            .get(at..at + 2)
+            .map(|b| u32::from(u16::from_be_bytes([b[0], b[1]])))
+    };
+    let le16 = |at: usize| {
+        bytes
+            .get(at..at + 2)
+            .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+    };
+    let be32 = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let le32 = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let size = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        (be32(16)?, be32(20)?)
+    } else if bytes.starts_with(b"GIF8") {
+        (le16(6)?, le16(8)?)
+    } else if bytes.starts_with(b"BM") {
+        (le32(18)?, le32(22)?)
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        // Walk the segments to the frame header, which holds the size.
+        let mut at = 2;
+        loop {
+            let marker = *bytes.get(at + 1)?;
+            if bytes[at] != 0xFF {
+                return None;
+            }
+            if matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+                break (be16(at + 7)?, be16(at + 5)?);
+            }
+            at += 2 + be16(at + 2)? as usize;
+        }
+    } else {
+        return None;
+    };
+    (size.0 > 0 && size.1 > 0).then_some(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_and_picture_sizes_are_read() {
+        assert_eq!(base64("aGVs\nbG8=").as_deref(), Some(b"hello".as_slice()));
+        assert_eq!(base64("not base64!"), None);
+        assert_eq!(base64(""), None);
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend([0, 0, 2, 88, 0, 0, 1, 44]);
+        assert_eq!(image_size(&png), Some((600, 300)));
+        let jpeg = [
+            0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xC0, 0, 11, 8, 1, 44, 2, 88, 3,
+        ];
+        assert_eq!(image_size(&jpeg), Some((600, 300)));
+        assert_eq!(image_size(b"hello"), None);
     }
 }

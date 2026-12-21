@@ -354,7 +354,7 @@ fn run() -> Result<ExitCode, String> {
             expect(1)?;
             let path = &args.positional[0];
             let dataset = Dataset::parse(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
-            let description = serde_json::json!({"report": dataset.report, "namespace": dataset.namespace(), "structure": dataset.describe()});
+            let description = serde_json::json!({"report": dataset.report, "namespace": dataset.namespace, "structure": dataset.describe()});
             println!(
                 "{}",
                 serde_json::to_string_pretty(&description).map_err(|e| e.to_string())?

@@ -14,9 +14,8 @@ current editor.
   redrawn when the dataset file changes too. Fields without a value in the dataset are shown
   empty and listed above the pages; so are fonts that had to be replaced.
 
-The dataset must be XML in the shape of the dataset part of a Word layout. The file Business
-Central writes with "Send to… XML Document" is not read yet. Pictures are not filled. Page
-breaks are approximate and can differ from Word and Business Central, which stays the
+The dataset is the file Business Central writes with "Send to… XML Document" on the request
+page of the report. Page breaks are approximate and can differ from Word and Business Central, which stays the
 reference.
 
 ## How it works

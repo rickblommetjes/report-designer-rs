@@ -225,9 +225,10 @@ measured.
 - **Empty repeating sections** were compared with Business Central (four of them). Empty
   picture columns and missing columns were not.
 - **Ligatures** differ from Business Central.
-- **The Data view in the extension** was tested through its renderer module. One error was
-  reported from inside VS Code and fixed (a duplicate `xml:space` attribute); the corrected
-  view has not been confirmed there.
+- **The Data view in the extension** was seen working in VS Code under WSL by the repository
+  owner, with the captured dataset and with a synthetic one: pages, the logo, the notes about
+  an unresolved field and unfilled pictures, and the title bar buttons. Redrawing on a file
+  change was not reported on.
 
 ## Recommendation
 

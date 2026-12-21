@@ -29,8 +29,9 @@ export function previewHtml(cspSource: string, nonce: string): string {
 <title>Report Layout Preview</title>
 <style nonce="${nonce}">
     body { margin: 0; padding: 0; background: var(--vscode-editor-background, #1e1e1e); color: var(--vscode-foreground, #ccc); font-family: var(--vscode-font-family, sans-serif); font-size: var(--vscode-font-size, 13px); }
-    #notes { display: none; margin: 12px 16px 0; padding: 8px 16px; border: 1px solid var(--vscode-inputValidation-warningBorder, #b89500); background: var(--vscode-inputValidation-warningBackground, #352a05); }
-    #notes p { margin: 4px 0; }
+    #notes { display: none; margin: 4px 16px 0; font-size: 0.85em; opacity: 0.75; }
+    #notes summary { cursor: pointer; width: fit-content; }
+    #notes p { margin: 4px 0 4px 16px; }
     #pages { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px; }
     #pages img { display: block; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); max-width: none; }
     #pages.fit img { width: 100%; height: auto; }
@@ -40,7 +41,7 @@ export function previewHtml(cspSource: string, nonce: string): string {
 </head>
 <body>
 <div id="error" role="alert"></div>
-<div id="notes" role="status"></div>
+<details id="notes"><summary></summary></details>
 <div id="pages" class="fit"></div>
 <div id="note"></div>
 <script nonce="${nonce}">
@@ -99,7 +100,9 @@ export function previewHtml(cspSource: string, nonce: string): string {
             pages = message.pages;
             describe(message);
             error.style.display = "none";
-            notes.replaceChildren(...message.notes.map((text) => { const p = document.createElement("p"); p.textContent = text; return p; }));
+            const summary = document.createElement("summary");
+            summary.textContent = message.notes.length === 1 ? "1 note about this preview" : message.notes.length + " notes about this preview";
+            notes.replaceChildren(summary, ...message.notes.map((text) => { const p = document.createElement("p"); p.textContent = text; return p; }));
             notes.style.display = message.notes.length > 0 ? "block" : "none";
             show();
         } else if (message.type === "error") {

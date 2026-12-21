@@ -17,6 +17,12 @@ saying which view it is. The two views:
   redrawn when the dataset file changes too. Fields without a value in the dataset are shown
   empty and listed above the pages; so are fonts that had to be replaced.
 
+**Experimental:** a value that holds HTML is shown formatted: bold, italic, underline,
+strike-through, line breaks, paragraphs, headings and lists, the tags RDLC interprets. Fonts,
+sizes and colours stay those of the layout. This anticipates HTML support Microsoft has
+announced for Word layouts; it has not been compared with Business Central. Turn off
+`reportDesigner.experimental.formatHtml` to see the markup as text.
+
 The dataset is the file Business Central writes with "Send to… XML Document" on the request
 page of the report. Page breaks are approximate and can differ from Word and Business Central, which stays the
 reference.

@@ -32,17 +32,18 @@ Usage:
       Draw one page of the layout with WordCraft. Defaults: page 1, scale 2.
       --fonts adds the font files of a directory to the fonts used.
 
-  rdrs pages <layout.docx> <output directory> [--data <dataset.xml>]
+  rdrs pages <layout.docx> <output directory> [--data <dataset.xml>] [--raw-html]
              [--scale <pixels per point>] [--fonts <directory>]
       Draw every page as page-1.png, page-2.png, ... in the directory, which is created
       if needed, and print a JSON description of them. With --data, the layout is first
-      filled with the dataset, in memory.
+      filled with the dataset, in memory. A value that holds HTML is shown formatted
+      (emphasis, line breaks, lists); with --raw-html its markup is shown as text.
 
   rdrs dataset <dataset.xml>
       Print the structure of a captured report dataset as JSON: data items, record
       counts and columns.
 
-  rdrs fill <layout.docx> <dataset.xml> <output.docx> [--force]
+  rdrs fill <layout.docx> <dataset.xml> <output.docx> [--raw-html] [--force]
       Write a copy of the layout filled with the dataset and print what was bound as
       JSON. Exit status 1 when a binding selects nothing in the dataset.
 
@@ -79,6 +80,7 @@ struct Args {
     summary: bool,
     json: bool,
     bytes: bool,
+    raw_html: bool,
     force: bool,
 }
 
@@ -94,6 +96,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
         summary: false,
         json: false,
         bytes: false,
+        raw_html: false,
         force: false,
     };
     while let Some(arg) = raw.next() {
@@ -133,6 +136,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
             "--summary" => args.summary = true,
             "--json" => args.json = true,
             "--bytes" => args.bytes = true,
+            "--raw-html" => args.raw_html = true,
             "--force" => args.force = true,
             other if other.starts_with("--") => return Err(format!("unknown option {other}")),
             _ => args.positional.push(arg),
@@ -336,7 +340,14 @@ fn run() -> Result<ExitCode, String> {
                         Dataset::parse(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
                     time("dataset", start);
                     let start = Instant::now();
-                    let filled = bind::fill(&layout, &dataset).map_err(|e| e.to_string())?;
+                    let filled = bind::fill_with(
+                        &layout,
+                        &dataset,
+                        &bind::Options {
+                            format_html: !args.raw_html,
+                        },
+                    )
+                    .map_err(|e| e.to_string())?;
                     time("binding", start);
                     binding = Some(filled.report);
                     filled.docx
@@ -385,7 +396,14 @@ fn run() -> Result<ExitCode, String> {
             let (input, data) = (&args.positional[0], &args.positional[1]);
             let output = output_path(input, &args.positional[2], args.force)?;
             let dataset = Dataset::parse(&read(data)?).map_err(|e| format!("{data}: {e}"))?;
-            let filled = bind::fill(&read(input)?, &dataset).map_err(|e| e.to_string())?;
+            let filled = bind::fill_with(
+                &read(input)?,
+                &dataset,
+                &bind::Options {
+                    format_html: !args.raw_html,
+                },
+            )
+            .map_err(|e| e.to_string())?;
             std::fs::write(&output, &filled.docx)
                 .map_err(|e| format!("{}: {e}", output.display()))?;
             println!(

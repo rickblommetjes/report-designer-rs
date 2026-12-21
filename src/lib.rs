@@ -13,6 +13,7 @@ pub mod compare;
 pub mod dataset;
 pub mod edit;
 pub mod engine;
+pub mod html;
 pub mod importable;
 pub mod inventory;
 pub mod markup;

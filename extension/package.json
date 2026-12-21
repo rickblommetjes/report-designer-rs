@@ -133,6 +133,14 @@
           "type": "string",
           "default": "",
           "description": "Directory with extra font files for the preview. Empty: under WSL, the common Office fonts of the Windows installation are used; elsewhere, only the installed fonts."
+        },
+        "reportDesigner.experimental.formatHtml": {
+          "type": "boolean",
+          "default": true,
+          "tags": [
+            "experimental"
+          ],
+          "markdownDescription": "**Experimental.** In the data view, show a value that holds HTML as formatted text: bold, italic, underline, strike-through, line breaks, paragraphs, headings and lists (the tags RDLC interprets). Fonts, sizes and colours stay those of the layout.\n\nThis anticipates HTML support Microsoft has announced for Word layouts and has not been compared with Business Central, which may print such a value differently. Turn it off to see the markup as text."
         }
       }
     }

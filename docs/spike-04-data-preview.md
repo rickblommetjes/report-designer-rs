@@ -128,10 +128,18 @@ Business Central draws then was not observed), and a value that is not a picture
 
 Reported and shown, but not as Business Central shows them:
 
-- **HTML values.** A value that holds HTML markup is shown as that markup. What Business
-  Central prints for it was not observed. According to the repository owner, Word layouts do
-  not format HTML today and Microsoft has announced a limited set of tags for 2026 release
-  wave 2 or 2027 release wave 1; that was not checked against a source.
+- **HTML values (experimental).** A value that holds HTML is shown formatted, from the tags
+  RDLC interprets: `b`, `i`, `u`, `s`, `br`, `p`, `div`, `h1` to `h6` (as bold), `ul`, `ol`,
+  `li`; `span`, `a` and `font` are passed through. Only structure and emphasis are taken.
+  Fonts, sizes, colours, alignment and every `style` attribute are ignored, so the layout's
+  formatting decides. Other tags are dropped, their text kept, and their names reported.
+  `rdrs … --raw-html` and the extension setting `reportDesigner.experimental.formatHtml` show
+  the markup as text instead.
+
+  This anticipates a feature. According to the repository owner, Word layouts do not format
+  HTML today and Microsoft has announced the limited RDLC set for 2026 release wave 2 or 2027
+  release wave 1. Neither that nor what Business Central prints now was checked here. The
+  conversion was looked at on one label and compared with nothing.
 - **`#BC:HideTableRowIfEmpty`.** Business Central takes a table row out when the control's
   content is empty. Here the row stays.
 
@@ -234,8 +242,8 @@ measured.
   so. Under WSL the extension supplies the common Office fonts.
 - **Pictures:** compared with Business Central for one picture, outside a repeating section.
   The frame rule is inferred.
-- **HTML values** are shown as markup, and **rows hidden when empty** are kept. Neither was
-  compared with Business Central; the row hiding is described here from its tag, not from an
+- **HTML values** are formatted by our own rules, and **rows hidden when empty** are kept.
+  Neither was compared with Business Central; the row hiding is described here from its tag, not from an
   observation.
 - **Empty repeating sections** were compared with Business Central (four of them). Empty
   picture columns and missing columns were not.
@@ -252,8 +260,8 @@ repeating sections of pictures inside a repeating section. Not committed; it is 
 document. No Business Central PDF of it was available, so nothing was compared.
 
 It showed three things report 1306 does not have: pictures inside repeating sections, which
-were not filled at first and now are; HTML values; and rows to hide when empty. The last two
-are reported in the preview and not implemented. What Business Central does with either
+were not filled at first and now are; HTML values, now formatted as an experiment; and rows
+to hide when empty, which are reported and not implemented. What Business Central does with either
 was not observed.
 
 ## Recommendation

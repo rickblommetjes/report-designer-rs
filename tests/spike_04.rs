@@ -399,3 +399,76 @@ fn a_dataset_captured_from_business_central_fills_the_invoice() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_synthetic_html_value_is_shown_formatted_or_as_markup() {
+    let layout = fixture(INVOICE);
+    let html = "&lt;div style=\"font-size: 13px\"&gt;&lt;b&gt;Bell&lt;/b&gt; &amp;amp; &lt;i&gt;light&lt;/i&gt;&lt;br/&gt;second line&lt;/div&gt;";
+    let dataset =
+        Dataset::parse(synthetic_invoice(&layout, &[("1000", Some(html), "2")]).as_bytes())
+            .unwrap();
+
+    // Formatted: emphasis and the line break from the HTML, everything else from the layout.
+    let formatted = bind::fill(&layout, &dataset).unwrap();
+    assert_eq!(
+        (
+            formatted.report.html_formatted,
+            formatted.report.html_ignored_tags.len()
+        ),
+        (1, 0)
+    );
+    assert!(
+        formatted
+            .report
+            .unsupported
+            .iter()
+            .all(|i| !i.reason.contains("HTML"))
+    );
+    assert_eq!(
+        texts(&formatted.docx, "#Nav: /Header/Line/Description_Line"),
+        ["Bell & lightsecond line"]
+    );
+    let package = Package::read(&formatted.docx).unwrap();
+    let document = String::from_utf8(package.get("word/document.xml").unwrap().to_vec()).unwrap();
+    let at = |markup: &str| {
+        document
+            .find(markup)
+            .unwrap_or_else(|| panic!("no {markup}"))
+    };
+    // Every run keeps the layout's run properties: 9 pt and the language.
+    const LAYOUT: &str =
+        r#"<w:sz w:val="18" /><w:szCs w:val="18" /><w:lang w:val="da-DK" /></w:rPr>"#;
+    let bold = at(&format!(
+        r#"<w:r><w:rPr><w:b/><w:bCs/>{LAYOUT}<w:t xml:space="preserve">Bell</w:t></w:r>"#
+    ));
+    let plain = at(&format!(
+        r#"<w:r><w:rPr>{LAYOUT}<w:t xml:space="preserve"> &amp; </w:t></w:r>"#
+    ));
+    let italic = at(&format!(
+        r#"<w:r><w:rPr><w:i/><w:iCs/>{LAYOUT}<w:t xml:space="preserve">light</w:t></w:r>"#
+    ));
+    let line_break = at(&format!(r#"<w:r><w:rPr>{LAYOUT}<w:br/></w:r>"#));
+    assert!(
+        bold < plain && plain < italic && italic < line_break,
+        "in order"
+    );
+    assert!(
+        !engine::render_pages(&formatted.docx, 1.0)
+            .unwrap()
+            .pages
+            .is_empty()
+    );
+
+    // As markup, on request: what a renderer that does not interpret HTML prints.
+    let raw = bind::fill_with(&layout, &dataset, &bind::Options { format_html: false }).unwrap();
+    assert_eq!(raw.report.html_formatted, 0);
+    assert_eq!(
+        raw.report
+            .unsupported
+            .iter()
+            .filter(|i| i.reason.contains("HTML"))
+            .count(),
+        1
+    );
+    assert!(texts(&raw.docx, "#Nav: /Header/Line/Description_Line")[0].starts_with("<div style="));
+}

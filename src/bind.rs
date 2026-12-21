@@ -10,6 +10,8 @@ use serde::Serialize;
 
 use crate::Error;
 use crate::dataset::Dataset;
+use crate::edit::RUN_PROPERTY_ORDER;
+use crate::html::{self, Piece};
 use crate::inventory::Inventory;
 use crate::markup::{Document, Element, Node, escape};
 use crate::package::{self, Package, Relationship};
@@ -36,6 +38,10 @@ pub struct BindReport {
     pub unresolved: Vec<Issue>,
     /// Bound controls this engine does not fill. They keep the content of the layout.
     pub unsupported: Vec<Issue>,
+    /// Values that hold HTML and were shown formatted, counting each repeated copy.
+    pub html_formatted: usize,
+    /// HTML tags outside the supported set; the text inside them is shown without them.
+    pub html_ignored_tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -54,8 +60,27 @@ pub struct Issue {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Options {
+    /// Show a value that holds HTML as formatted text: emphasis, line breaks and lists from the
+    /// HTML, fonts, sizes and colours from the layout. Off: the markup is shown as text, which
+    /// is what a renderer that does not interpret HTML prints.
+    pub format_html: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { format_html: true }
+    }
+}
+
 /// Returns a copy of `layout` with its content controls filled from `dataset`.
 pub fn fill(layout: &[u8], dataset: &Dataset) -> Result<Filled, Error> {
+    fill_with(layout, dataset, &Options::default())
+}
+
+/// [`fill`] with options.
+pub fn fill_with(layout: &[u8], dataset: &Dataset, options: &Options) -> Result<Filled, Error> {
     let inventory = Inventory::of(layout)?;
     let expected = inventory
         .custom_xml_parts
@@ -104,6 +129,7 @@ pub fn fill(layout: &[u8], dataset: &Dataset) -> Result<Filled, Error> {
             continue;
         }
         let mut binder = Binder {
+            options,
             data: &data,
             relationships: &relationships,
             media: &mut media,
@@ -155,6 +181,7 @@ pub fn fill(layout: &[u8], dataset: &Dataset) -> Result<Filled, Error> {
 }
 
 struct Binder<'a> {
+    options: &'a Options,
     data: &'a xml::Element,
     part: &'a str,
     relationships: &'a [Relationship],
@@ -268,23 +295,35 @@ impl Binder<'_> {
         } else if bound.picture {
             self.picture(sdt, &bound);
         } else {
-            let value = match xpath_select(self.data, &bound.xpath, &bound.prefixes).first() {
-                Some(element) => {
-                    self.report.bound += 1;
-                    let value = element.text();
-                    if looks_like_html(&value) {
-                        let issue = self.issue(&bound, "the value holds HTML markup, which is shown as text; what Business Central prints for it was not observed");
-                        self.report.unsupported.push(issue);
-                    }
-                    value
-                }
-                None => {
-                    let issue = self.issue(&bound, "the XPath selects nothing in the dataset");
-                    self.report.unresolved.push(issue);
-                    String::new()
-                }
+            let Some(value) = xpath_select(self.data, &bound.xpath, &bound.prefixes)
+                .first()
+                .map(|e| e.text())
+            else {
+                let issue = self.issue(&bound, "the XPath selects nothing in the dataset");
+                self.report.unresolved.push(issue);
+                set_value(sdt, "");
+                return;
             };
-            set_value(sdt, &value);
+            self.report.bound += 1;
+            if !html::looks_like_html(&value) {
+                set_value(sdt, &value);
+            } else if self.options.format_html {
+                let formatted = html::parse(&value);
+                self.report.html_formatted += 1;
+                for tag in &formatted.ignored_tags {
+                    if !self.report.html_ignored_tags.contains(tag) {
+                        self.report.html_ignored_tags.push(tag.clone());
+                    }
+                }
+                set_formatted(sdt, &formatted.pieces);
+            } else {
+                let issue = self.issue(
+                    &bound,
+                    "the value holds HTML markup, which is shown as text",
+                );
+                self.report.unsupported.push(issue);
+                set_value(sdt, &value);
+            }
         }
     }
 
@@ -472,6 +511,134 @@ fn set_value(sdt: &mut Element, value: &str) {
     }
 }
 
+/// Makes formatted text the content of the control. Each piece becomes a run with the
+/// formatting of the control's first text run, plus its own emphasis; a break becomes a line
+/// break. The runs take the place of the first text run; other text runs go.
+fn set_formatted(sdt: &mut Element, pieces: &[Piece]) {
+    let prefix = sdt.prefix();
+    let mut base: Option<Vec<(String, Vec<u8>)>> = None;
+    let properties_of = |properties: &Element| -> Vec<(String, Vec<u8>)> {
+        properties
+            .elements()
+            .filter(|e| !(e.name == "w:rStyle" && e.attr("w:val") == Some("PlaceholderText")))
+            .map(|e| {
+                let mut bytes = Vec::new();
+                e.write(&mut bytes);
+                (e.name.clone(), bytes)
+            })
+            .collect()
+    };
+    if let Some(content) = sdt.child("w:sdtContent") {
+        find(content, &mut |e| {
+            if base.is_none() && has_text(e) {
+                base = Some(e.child("w:rPr").map(properties_of).unwrap_or_default());
+            }
+        });
+    }
+    let base = base.unwrap_or_else(|| {
+        sdt.child("w:sdtPr")
+            .and_then(|p| p.child("w:rPr"))
+            .map(properties_of)
+            .unwrap_or_default()
+    });
+
+    let run_properties = |extras: &[(&str, String)]| -> String {
+        let mut all: Vec<(String, Vec<u8>)> = base.clone();
+        for (name, markup) in extras {
+            if !all.iter().any(|(existing, _)| existing == name) {
+                all.push((name.to_string(), markup.clone().into_bytes()));
+            }
+        }
+        let rank = |name: &str| {
+            RUN_PROPERTY_ORDER
+                .iter()
+                .position(|p| *p == name)
+                .unwrap_or(usize::MAX)
+        };
+        all.sort_by_key(|(name, _)| rank(name));
+        if all.is_empty() {
+            return String::new();
+        }
+        let inner: Vec<u8> = all.into_iter().flat_map(|(_, bytes)| bytes).collect();
+        format!(
+            "<{prefix}:rPr>{}</{prefix}:rPr>",
+            String::from_utf8_lossy(&inner)
+        )
+    };
+    let mut runs = String::new();
+    for piece in pieces {
+        match piece {
+            Piece::Break => runs.push_str(&format!(
+                "<{prefix}:r>{}<{prefix}:br/></{prefix}:r>",
+                run_properties(&[])
+            )),
+            Piece::Text {
+                text,
+                bold,
+                italic,
+                underline,
+                strike,
+            } => {
+                let mut extras = Vec::new();
+                if *bold {
+                    extras.push(("w:b", format!("<{prefix}:b/>")));
+                    extras.push(("w:bCs", format!("<{prefix}:bCs/>")));
+                }
+                if *italic {
+                    extras.push(("w:i", format!("<{prefix}:i/>")));
+                    extras.push(("w:iCs", format!("<{prefix}:iCs/>")));
+                }
+                if *strike {
+                    extras.push(("w:strike", format!("<{prefix}:strike/>")));
+                }
+                if *underline {
+                    extras.push(("w:u", format!("<{prefix}:u {prefix}:val=\"single\"/>")));
+                }
+                runs.push_str(&format!(
+                    "<{prefix}:r>{}<{prefix}:t xml:space=\"preserve\">{}</{prefix}:t></{prefix}:r>",
+                    run_properties(&extras),
+                    escape(text)
+                ));
+            }
+        }
+    }
+
+    if let Some(properties) = sdt.child_mut("w:sdtPr") {
+        properties
+            .children
+            .retain(|n| !matches!(n, Node::Element(e) if e.name == "w:showingPlcHdr"));
+    }
+    let Some(content) = sdt.child_mut("w:sdtContent") else {
+        return;
+    };
+    let mut runs = Some(Node::Raw(runs.into_bytes()));
+    replace_text_runs(content, &mut runs);
+    append_to_first_paragraph(content, &mut runs);
+    if let Some(runs) = runs {
+        content.append(runs);
+    }
+}
+
+/// Puts `replacement` where the first text run is and removes the other text runs.
+fn replace_text_runs(element: &mut Element, replacement: &mut Option<Node>) {
+    element.children.retain_mut(|node| {
+        let Node::Element(child) = node else {
+            return true;
+        };
+        if !has_text(child) {
+            replace_text_runs(child, replacement);
+            return true;
+        }
+        match replacement.take() {
+            Some(new) => {
+                *node = new;
+                true
+            }
+            None => false,
+        }
+    });
+}
+
 fn has_text(run: &Element) -> bool {
     run.name == "w:r" && run.child("w:t").is_some()
 }
@@ -529,12 +696,6 @@ fn shows_text(element: &Element) -> bool {
         }
     });
     shown
-}
-
-/// A value that holds markup: an element's end tag or a self-closing element.
-fn looks_like_html(value: &str) -> bool {
-    let trimmed = value.trim_start();
-    trimmed.starts_with('<') && (value.contains("</") || value.contains("/>"))
 }
 
 fn find<'a>(element: &'a Element, visit: &mut dyn FnMut(&'a Element)) {
@@ -631,13 +792,6 @@ mod tests {
         assert_eq!(base64("aGVs\nbG8=").as_deref(), Some(b"hello".as_slice()));
         assert_eq!(base64("not base64!"), None);
         assert_eq!(base64(""), None);
-        assert!(
-            looks_like_html(" <div style=\"x\">a</div>")
-                && looks_like_html("<b>H225</b> text<br/>")
-        );
-        assert!(
-            !looks_like_html("a < b") && !looks_like_html("<none>") && !looks_like_html("1 </ 2")
-        );
         let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
         png.extend([0, 0, 2, 88, 0, 0, 1, 44]);
         assert_eq!(image_size(&png), Some((600, 300)));

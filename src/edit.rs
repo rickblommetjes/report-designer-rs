@@ -15,7 +15,7 @@ use crate::xml;
 const DOCUMENT: &str = "word/document.xml";
 
 /// The children of `w:rPr` in the order the schema requires (ECMA-376 Part 1, CT_RPr).
-const RUN_PROPERTY_ORDER: &[&str] = &[
+pub(crate) const RUN_PROPERTY_ORDER: &[&str] = &[
     "w:rStyle",
     "w:rFonts",
     "w:b",

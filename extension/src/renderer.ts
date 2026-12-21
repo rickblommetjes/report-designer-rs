@@ -26,6 +26,8 @@ export interface Binding {
     repeaters: { part: string; control: string; xpath: string; records: number }[];
     unresolved: BindingIssue[];
     unsupported: BindingIssue[];
+    html_formatted: number;
+    html_ignored_tags: string[];
 }
 
 export interface RenderResult {
@@ -45,6 +47,8 @@ export interface RenderOptions {
     fontDirectory?: string;
     /** A captured report dataset to fill the layout with. */
     dataset?: string;
+    /** Show a value that holds HTML as its markup instead of formatting it. */
+    rawHtml?: boolean;
 }
 
 /** Draws every page of `layout` into `outputDirectory`, which is created if needed. */
@@ -55,6 +59,9 @@ export function renderPages(layout: string, outputDirectory: string, options: Re
     }
     if (options.dataset) {
         args.push("--data", options.dataset);
+    }
+    if (options.rawHtml) {
+        args.push("--raw-html");
     }
     return new Promise((resolve, reject) => {
         execFile(options.rdrs, args, { maxBuffer: 16 * 1024 * 1024, timeout: 120_000 }, (error, stdout, stderr) => {
@@ -136,6 +143,13 @@ export function previewNotes(result: RenderResult): string[] {
             const names = [...new Set(binding.unresolved.map((i) => i.control.replace(/^#Nav: /, "")))];
             const one = binding.unresolved.length === 1;
             notes.push(`${binding.unresolved.length} ${one ? "field has" : "fields have"} no value in the dataset and ${one ? "is" : "are"} shown empty: ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""}`);
+        }
+        if (binding.html_formatted > 0) {
+            const one = binding.html_formatted === 1;
+            const ignored = binding.html_ignored_tags.length > 0 ? ` Tags not interpreted: ${binding.html_ignored_tags.join(", ")}.` : "";
+            notes.push(
+                `Experimental: ${binding.html_formatted} ${one ? "value holds" : "values hold"} HTML and ${one ? "is" : "are"} shown formatted (bold, italic, underline, line breaks, lists; fonts, sizes and colours from the layout).${ignored} Business Central may print ${one ? "it" : "them"} differently. Setting: reportDesigner.experimental.formatHtml.`,
+            );
         }
         // One line per reason, naming the controls it applies to. A control can come up once
         // per copy in a repeating section; it is named once.

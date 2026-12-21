@@ -203,6 +203,7 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
             rdrs: findRdrs(configuration.get<string>("rdrsPath", ""), this.context.extensionPath, folders),
             scale: SCALE,
             fontDirectory: configuration.get<string>("fontDirectory", "") || wslOfficeFonts(path.join(storage, "fonts")),
+            rawHtml: !configuration.get<boolean>("experimental.formatHtml", true),
         };
     }
 

@@ -2,7 +2,7 @@
   "name": "report-designer-rs",
   "displayName": "Report Layout Preview (experimental)",
   "description": "Read-only preview of Business Central Word report layouts, drawn by the ReportDesignerRS harness.",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "report-designer-rs",
   "private": true,
   "license": "Apache-2.0",

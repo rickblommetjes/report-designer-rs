@@ -53,7 +53,10 @@ npm test          # compiles, then runs the renderer tests; needs a built rdrs
 npm run package   # builds rdrs for this machine and writes a .vsix
 ```
 
-The `.vsix` holds a binary for one platform only.
+The `.vsix` holds a binary for one platform only. Releases are built for Linux x64, which is
+what VS Code runs extensions on in a WSL window. A Windows build exists
+(`cargo build --release --target x86_64-pc-windows-gnu`) but is not released: on the machine
+it was built on, security software blocked the unsigned program before it could be tested.
 
 ## Licenses
 

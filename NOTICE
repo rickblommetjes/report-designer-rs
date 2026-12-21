@@ -1,0 +1,21 @@
+ReportDesignerRS
+Copyright 2026 Rick Blom
+
+Licensed under the Apache License, Version 2.0 (LICENSE).
+
+Third-party material in this repository
+
+- tests/fixtures/bcapps/*.docx: Word report layouts from microsoft/BCApps
+  (https://github.com/microsoft/BCApps), commit e80f38597c8a66c16365d8d0070b836727089cee,
+  unmodified. Copyright (c) Microsoft Corporation. MIT License; the text is in
+  tests/fixtures/bcapps/LICENSE.
+
+Dependencies
+
+This project builds against WordCraft (https://github.com/storytold/wordcraft) and craft-libs
+(https://github.com/storytold/craft-libs), Copyright (c) 2026 ArtCraft Team and contributors,
+MIT OR Apache-2.0, and against crates from crates.io under their own licenses. No source code
+from them is included here. docs/spike-01-wordcraft.md lists the licenses.
+
+The ArtCraft name and logos are trademarks of the ArtCraft Team. This project is not
+affiliated with or endorsed by the ArtCraft Team or by Microsoft.

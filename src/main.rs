@@ -1,0 +1,255 @@
+//! `rdrs`: inspect a Word report layout, round-trip it through WordCraft, apply one controlled
+//! change, and compare the result with the original.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use report_designer_rs::compare::Comparison;
+use report_designer_rs::engine;
+use report_designer_rs::inventory::{Inventory, Severity};
+
+const USAGE: &str = "\
+rdrs: experimental harness for Business Central Word report layouts
+
+Usage:
+  rdrs inspect <layout.docx> [--summary]
+      Print an inventory of package parts, custom XML parts, relationships and
+      content controls as JSON. --summary prints a short text overview instead.
+
+  rdrs roundtrip <layout.docx> <output.docx> [--force]
+      Load the layout with WordCraft, save it unchanged, and compare.
+
+  rdrs modify <layout.docx> <output.docx> --paragraph <text> --font-size <points> [--force]
+      Set the font size of the one body paragraph with exactly that text, and compare.
+
+  rdrs compare <before.docx> <after.docx> [--json]
+      Compare two layouts structurally.
+
+The input file is never written. An existing output is replaced only with --force.
+
+Exit status: 0 when the structures a report depends on are preserved, 1 when they
+are not, 2 on a usage or input error.";
+
+struct Args {
+    positional: Vec<String>,
+    paragraph: Option<String>,
+    font_size: Option<f32>,
+    summary: bool,
+    json: bool,
+    force: bool,
+}
+
+fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
+    let mut args = Args {
+        positional: Vec::new(),
+        paragraph: None,
+        font_size: None,
+        summary: false,
+        json: false,
+        force: false,
+    };
+    while let Some(arg) = raw.next() {
+        let mut value = |name: &str| raw.next().ok_or_else(|| format!("{name} needs a value"));
+        match arg.as_str() {
+            "--paragraph" => args.paragraph = Some(value("--paragraph")?),
+            "--font-size" => {
+                let text = value("--font-size")?;
+                let points: f32 = text
+                    .parse()
+                    .map_err(|_| format!("--font-size: `{text}` is not a number"))?;
+                if !(1.0..=1638.0).contains(&points) || (points * 2.0).fract() != 0.0 {
+                    return Err(format!(
+                        "--font-size: {points} is not a size Word accepts (1 to 1638, in half points)"
+                    ));
+                }
+                args.font_size = Some(points);
+            }
+            "--summary" => args.summary = true,
+            "--json" => args.json = true,
+            "--force" => args.force = true,
+            other if other.starts_with("--") => return Err(format!("unknown option {other}")),
+            _ => args.positional.push(arg),
+        }
+    }
+    Ok(args)
+}
+
+fn read(path: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("{path}: {e}"))
+}
+
+fn inventory(path: &str, bytes: &[u8]) -> Result<Inventory, String> {
+    Inventory::of(bytes).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Refuses to write over the input, or over an existing file without `--force`.
+fn output_path(input: &str, output: &str, force: bool) -> Result<PathBuf, String> {
+    let out = Path::new(output);
+    if out.exists() {
+        let same = std::fs::canonicalize(input)
+            .ok()
+            .zip(std::fs::canonicalize(out).ok())
+            .is_some_and(|(a, b)| a == b);
+        if same {
+            return Err(format!(
+                "{output} is the input file; the original is never modified in place"
+            ));
+        }
+        if !force {
+            return Err(format!(
+                "{output} already exists; pass --force to replace it"
+            ));
+        }
+    }
+    Ok(out.to_path_buf())
+}
+
+fn summary(inv: &Inventory) -> String {
+    let s = &inv.summary;
+    let mut out = format!(
+        "Business Central layout: {}\nparts: {}  relationships: {}  custom XML parts: {}\ncontent controls: {} ({} bound, {} repeating sections, {} repeating items)\n",
+        if s.business_central_layout {
+            "yes"
+        } else {
+            "no"
+        },
+        s.entries,
+        s.relationships,
+        s.custom_xml_parts,
+        s.content_controls,
+        s.bound_content_controls,
+        s.repeating_sections,
+        s.repeating_section_items,
+    );
+    for part in &inv.custom_xml_parts {
+        let what = match &part.business_central {
+            Some(bc) => format!("dataset of report {} \"{}\"", bc.report_id, bc.report_name),
+            None => part
+                .root_element
+                .clone()
+                .unwrap_or_else(|| "unreadable".into()),
+        };
+        out.push_str(&format!(
+            "  {}: {what}, store {}\n",
+            part.part,
+            part.item_id.as_deref().unwrap_or("(none)")
+        ));
+    }
+    for warning in &inv.warnings {
+        let severity = match warning.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Info => "info",
+        };
+        out.push_str(&format!(
+            "{severity}: {} [{}] {}\n",
+            warning.code, warning.part, warning.message
+        ));
+    }
+    out
+}
+
+fn finish(comparison: &Comparison, json: bool) -> Result<ExitCode, String> {
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(comparison).map_err(|e| e.to_string())?
+        );
+    } else {
+        print!("{}", comparison.report());
+    }
+    Ok(if comparison.report_structures_preserved {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
+/// Writes what the engine produced and compares it with the input.
+fn save_and_compare(
+    input: &str,
+    original: &[u8],
+    output: &Path,
+    result: Vec<u8>,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let before = inventory(input, original)?;
+    std::fs::write(output, &result).map_err(|e| format!("{}: {e}", output.display()))?;
+    let after = inventory(&output.display().to_string(), &result)?;
+    finish(&Comparison::of(&before, &after), json)
+}
+
+fn run() -> Result<ExitCode, String> {
+    let mut raw = std::env::args().skip(1);
+    let command = raw.next().unwrap_or_default();
+    let args = parse(raw)?;
+    let expect = |count: usize| {
+        if args.positional.len() == count {
+            Ok(())
+        } else {
+            Err(format!("`{command}` takes {count} file argument(s)"))
+        }
+    };
+    match command.as_str() {
+        "inspect" => {
+            expect(1)?;
+            let inv = inventory(&args.positional[0], &read(&args.positional[0])?)?;
+            if args.summary {
+                print!("{}", summary(&inv));
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&inv).map_err(|e| e.to_string())?
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "roundtrip" => {
+            expect(2)?;
+            let (input, output) = (
+                &args.positional[0],
+                output_path(&args.positional[0], &args.positional[1], args.force)?,
+            );
+            let original = read(input)?;
+            let result = engine::round_trip(&original).map_err(|e| e.to_string())?;
+            save_and_compare(input, &original, &output, result, args.json)
+        }
+        "modify" => {
+            expect(2)?;
+            let paragraph = args
+                .paragraph
+                .as_deref()
+                .ok_or("modify needs --paragraph <text>")?;
+            let points = args.font_size.ok_or("modify needs --font-size <points>")?;
+            let (input, output) = (
+                &args.positional[0],
+                output_path(&args.positional[0], &args.positional[1], args.force)?,
+            );
+            let original = read(input)?;
+            let result = engine::set_paragraph_font_size(&original, paragraph, points)
+                .map_err(|e| e.to_string())?;
+            save_and_compare(input, &original, &output, result, args.json)
+        }
+        "compare" => {
+            expect(2)?;
+            let before = inventory(&args.positional[0], &read(&args.positional[0])?)?;
+            let after = inventory(&args.positional[1], &read(&args.positional[1])?)?;
+            finish(&Comparison::of(&before, &after), args.json)
+        }
+        "" | "help" | "--help" | "-h" => {
+            println!("{USAGE}");
+            Ok(ExitCode::SUCCESS)
+        }
+        other => Err(format!("unknown command `{other}`")),
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("rdrs: {message}\nRun `rdrs help` for usage.");
+            ExitCode::from(2)
+        }
+    }
+}

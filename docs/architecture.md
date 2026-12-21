@@ -1,0 +1,78 @@
+# Architecture
+
+This describes the Spike 1 harness. It is not the architecture of a report designer; none has
+been designed.
+
+## Shape
+
+One crate, `report-designer-rs`, with a library and one binary, `rdrs`.
+
+```
+                 layout.docx (never written)
+                      |
+        +-------------+--------------+
+        |                            |
+   engine.rs                    inventory.rs  <- package.rs, xml.rs
+   WordCraft: read,                  |
+   optionally edit, write            |
+        |                            |
+   output.docx ---------------> inventory.rs
+                                     |
+                                compare.rs -> checks, exit status
+```
+
+| Module | Responsibility | Depends on |
+|---|---|---|
+| `engine` | Run WordCraft: load a DOCX into its model, optionally set a paragraph's font size, write it back | `wordcraft-docx`, `wordcraft-doc` |
+| `package` | Read the ZIP: parts, content types, relationships and what they resolve to | `zip`, `sha2` |
+| `xml` | Parse a part into a small tree whose names follow namespaces, not prefixes | `quick-xml` |
+| `inventory` | List custom XML parts, stories, content controls and bindings; raise warnings | `package`, `xml` |
+| `compare` | Diff two inventories into named checks | `inventory` |
+| `main` | Command line: `inspect`, `roundtrip`, `modify`, `compare` | all of the above |
+
+## Rules
+
+**The oracle is independent of the engine.** `package`, `xml`, `inventory` and `compare` never
+call WordCraft. If WordCraft's reader misunderstands a structure, its writer will agree with it;
+a check built on the same code would agree too. See
+[ADR 0002](decisions/0002-independent-oracle.md).
+
+**WordCraft sits behind one module.** `engine.rs` is 50 lines and exposes two functions that
+take and return bytes. Replacing the engine, or adding a second one to compare, touches nothing
+else. See [ADR 0001](decisions/0001-wordcraft-as-pinned-git-dependency.md).
+
+**Bytes in, bytes out.** The library does no file I/O. Only `main.rs` reads and writes files,
+and it refuses to write to its input.
+
+## How the comparison decides
+
+An inventory records, per layout:
+
+- every part with its size and SHA-256
+- every relationship, resolved to a part, and whether that part exists
+- every custom XML part: root element, namespace, the report it belongs to, its `ds:itemID`
+- every story (body, headers, footers, notes, glossary) with its role, text hash, and how often
+  each element and each childless element-with-attributes occurs
+- every content control: id, alias, tag, kind, level, parent, binding, canonical `w:sdtPr`, text
+- for every binding, whether its XPath selects an element of the dataset part
+
+Three choices keep the comparison from reporting differences that are not differences:
+
+- **Names follow namespaces.** `w:sdt` is the element in the WordprocessingML namespace
+  whatever prefix the writer used.
+- **Stories are matched by role**, such as `section 1 header first`, because a writer may
+  renumber `headerN.xml`.
+- **Parts renamed with identical bytes** count as kept, and relationships are compared by what
+  they point at, not by id.
+
+Checks are critical when Business Central needs the structure to bind data, and fidelity
+otherwise. The list is in [spike-01-wordcraft.md](spike-01-wordcraft.md#harness).
+
+## Limits of this design
+
+- It compares XML, not rendered output.
+- Occurrence counts notice a lost or changed property, not a property that moved to another
+  element of the same kind.
+- The inventory holds each part in memory; parts over 64 MiB are refused.
+- `modify` edits WordCraft's document model directly. It does not exercise WordCraft's command
+  layer, layout or rendering.

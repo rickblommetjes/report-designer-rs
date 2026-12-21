@@ -1,0 +1,144 @@
+# ReportDesignerRS
+
+An experiment: can a Rust engine edit Microsoft Dynamics 365 Business Central Word report
+layouts without breaking them?
+
+**This is not a report designer, and it is not production-ready.** It is a research harness
+with one command-line tool. It has no editor, no user interface and no Business Central
+integration.
+
+## Status
+
+Spike 1 is complete. It asked whether the open-source
+[WordCraft](https://github.com/storytold/wordcraft) engine can load, change and save a genuine
+Business Central Word layout while preserving the custom XML parts and field bindings
+Business Central depends on.
+
+Result: **conditional go**. On 381 of 384 real layouts WordCraft keeps every binding, content
+control and custom XML part. On none is the save lossless, and on 2 it silently drops a
+repeating section. Rendering in Business Central has not been tested.
+
+The full findings, with evidence for each claim, are in
+[docs/spike-01-wordcraft.md](docs/spike-01-wordcraft.md).
+
+## Spike 1 objectives
+
+1. Inspect how WordCraft is built and whether its parts can be used as libraries.
+2. Identify the structures in a Word layout that Business Central needs.
+3. Inventory those structures in a real layout.
+4. Save a layout unchanged through WordCraft and measure what survives.
+5. Apply one controlled formatting change and verify nothing else moved.
+6. Record licensing, and recommend go, conditional go or no-go.
+
+## Technology
+
+| Choice | Reason |
+|---|---|
+| Rust, edition 2024, minimum version 1.95 | WordCraft's requirement |
+| `wordcraft-docx` and `wordcraft-doc` as git dependencies, pinned to one revision | The engine under evaluation, used without forking or copying ([ADR 0001](docs/decisions/0001-wordcraft-as-pinned-git-dependency.md)) |
+| `zip`, `quick-xml`, `sha2` | An inventory and comparison that read the package directly and do not depend on WordCraft ([ADR 0002](docs/decisions/0002-independent-oracle.md)) |
+| `serde`, `serde_json` | Machine-readable output |
+| One crate, one binary | Nothing here needs more |
+
+No toolchain is pinned: `rust-version` in `Cargo.toml` states the minimum, and `Cargo.lock`
+fixes every dependency. Formatting is rustfmt's default.
+
+## Repository structure
+
+```
+src/
+  main.rs        rdrs command line
+  lib.rs         crate root, error type
+  engine.rs      the only code that calls WordCraft
+  package.rs     DOCX as a ZIP package: parts, content types, relationships
+  xml.rs         small namespace-aware XML tree
+  inventory.rs   what a layout contains: custom XML, content controls, bindings
+  compare.rs     what differs between two layouts
+tests/
+  spike_01.rs    Tests A, B and C against real layouts
+  fixtures/      public Business Central layouts, with their license
+docs/
+  architecture.md
+  spike-01-wordcraft.md
+  decisions/     architectural decision records
+AGENTS.md        development principles
+```
+
+## Build
+
+Requires Rust 1.95 or later and network access on the first build, which fetches WordCraft
+and its libraries from GitHub.
+
+```sh
+cargo build
+```
+
+## Use
+
+```sh
+# Inventory of parts, custom XML, relationships and content controls, as JSON
+cargo run -- inspect tests/fixtures/bcapps/StandardSalesInvoice.docx
+cargo run -- inspect tests/fixtures/bcapps/StandardSalesInvoice.docx --summary
+
+# Save unchanged through WordCraft, then compare with the original
+mkdir -p out
+cargo run -- roundtrip tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice.rt.docx
+
+# Change the font size of one paragraph, then compare
+cargo run -- modify tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice.mod.docx \
+    --paragraph CustomerAddress1 --font-size 14
+
+# Compare any two layouts
+cargo run -- compare before.docx after.docx --json
+```
+
+`roundtrip`, `modify` and `compare` exit with 0 when the structures a report depends on are
+preserved, 1 when they are not, and 2 on a usage or input error. The input file is never
+written; an existing output is replaced only with `--force`.
+
+## Test
+
+```sh
+cargo test
+cargo clippy --all-targets
+cargo fmt --check
+```
+
+The integration tests run the experiments of the spike against the layouts in
+`tests/fixtures/`. Where WordCraft loses something, a test asserts the loss, so the written
+findings stay true to the pinned revision.
+
+## Known limitations
+
+- **No Business Central rendering test.** Nothing here shows that Business Central prints a
+  saved layout correctly.
+- **The save is not lossless.** See the findings for what WordCraft drops.
+- **One kind of change.** `modify` sets the font size of a whole body paragraph.
+- **The checks are structural.** They compare XML, not rendered pages. A formatting change that
+  keeps the same elements and attribute values in another place would pass.
+- **The binding check evaluates a subset of XPath**: absolute child steps with an optional
+  position, which is what the layouts use.
+- **WordCraft is pinned to one revision** and has no release. A newer revision may behave
+  differently.
+- **Two fixtures.** The 384-layout run in the findings was done once, outside the test suite.
+
+## Non-goals
+
+Not part of this project today, and not to be added without a decision to do so:
+
+- a VS Code extension
+- a visual report editor or any other user interface
+- AI or agent integration
+- RDLC support
+- an AL parser
+- Azure or other cloud services
+- a general-purpose report model or DOCX editing library
+- a plugin architecture
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+The test fixtures are Microsoft's, under the MIT License; see
+[tests/fixtures/README.md](tests/fixtures/README.md). WordCraft is MIT OR Apache-2.0 and is
+used as a dependency; none of its source is copied here.

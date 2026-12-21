@@ -1,0 +1,25 @@
+[package]
+name = "report-designer-rs"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+description = "Experimental harness: can a Rust engine edit Business Central Word report layouts without breaking them?"
+repository = "https://github.com/rickblommetjes/report-designer-rs"
+publish = false
+
+[[bin]]
+name = "rdrs"
+path = "src/main.rs"
+
+[dependencies]
+# Engine under evaluation, pinned to the revision investigated in docs/spike-01-wordcraft.md.
+wordcraft-docx = { git = "https://github.com/storytold/wordcraft", rev = "8edd3f0ab674fb7fdb51c5b3a73d3677ceaaa3cb" }
+wordcraft-doc = { git = "https://github.com/storytold/wordcraft", rev = "8edd3f0ab674fb7fdb51c5b3a73d3677ceaaa3cb" }
+
+# Independent oracle: the inventory and comparison never go through the engine.
+zip = { version = "3", default-features = false, features = ["deflate"] }
+quick-xml = "0.41"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"

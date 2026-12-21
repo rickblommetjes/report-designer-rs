@@ -48,7 +48,7 @@ test("a layout is filled with a dataset before it is drawn", async () => {
         assert.ok(result.binding.unresolved.length > 50, "most columns are missing from this dataset");
         assert.ok(result.timingsMs.binding >= 0 && result.timingsMs.rendering > 0);
         const notes = previewNotes(result);
-        assert.ok(notes.some((note) => /fields have no value in the dataset/.test(note)));
+        assert.ok(notes.some((note) => /fields have no value in the dataset and are shown empty/.test(note)));
 
         fs.writeFileSync(dataset, "<Other/>");
         await assert.rejects(renderPages(layout, output, { rdrs, scale: 1, dataset }), /not a Business Central report dataset/);

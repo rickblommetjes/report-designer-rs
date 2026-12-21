@@ -134,11 +134,19 @@ export function previewNotes(result: RenderResult): string[] {
     if (binding) {
         if (binding.unresolved.length > 0) {
             const names = [...new Set(binding.unresolved.map((i) => i.control.replace(/^#Nav: /, "")))];
-            notes.push(`${binding.unresolved.length} fields have no value in the dataset and are shown empty: ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""}`);
+            const one = binding.unresolved.length === 1;
+            notes.push(`${binding.unresolved.length} ${one ? "field has" : "fields have"} no value in the dataset and ${one ? "is" : "are"} shown empty: ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""}`);
         }
         if (binding.unsupported.length > 0) {
-            const names = binding.unsupported.map((i) => `${i.control.replace(/^#Nav: /, "")} (${i.reason})`);
-            notes.push(`Not filled: ${names.join(", ")}`);
+            // The same control can come up once per copy in a repeating section.
+            const counts = new Map<string, number>();
+            for (const issue of binding.unsupported) {
+                const text = `${issue.control.replace(/^#Nav: /, "")}: ${issue.reason}`;
+                counts.set(text, (counts.get(text) ?? 0) + 1);
+            }
+            for (const [text, count] of counts) {
+                notes.push(count > 1 ? `${text} (${count} times)` : text);
+            }
         }
     }
     return notes;

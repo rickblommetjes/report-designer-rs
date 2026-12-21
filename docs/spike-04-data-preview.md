@@ -115,15 +115,23 @@ text is *empty*.
 - A repeating section gets one copy of its item per record its XPath selects; none for none.
   Inside copy *n*, a binding written for the first record (`…/Line[1]/Qty[1]`) is read as
   `…/Line[n]/Qty[1]`. Sections inside sections work the same way, to eight levels.
-- A picture control gets the picture of the dataset in place of the layout's placeholder, in a
-  frame as large as fits the placeholder's frame with the picture's proportions.
+- A picture control shows the picture of the dataset in place of the layout's placeholder, in a
+  frame as large as fits the placeholder's frame with the picture's proportions. Each picture
+  is added to the package as a part of its own, so every copy in a repeating section shows its
+  own record's picture.
 - **A binding that selects nothing is reported and the control is shown empty.** No other value
   is put in its place.
 - A dataset for a report with another id is refused.
 
 Reported and left as the layout has it: a picture control whose column is empty (what
-Business Central draws then was not observed), a picture inside a repeating section, a value
-that is not a picture.
+Business Central draws then was not observed), and a value that is not a picture.
+
+Reported and shown, but not as Business Central shows them:
+
+- **HTML values.** Business Central formats a value that is HTML. Here its markup is shown as
+  text.
+- **`#BC:HideTableRowIfEmpty`.** Business Central takes a table row out when the control's
+  content is empty. Here the row stays.
 
 Not handled, and not reported: line breaks inside a value.
 
@@ -222,7 +230,9 @@ measured.
 - **One report.** Report 99000789 with its nested repeaters previews wrongly.
 - **Fonts.** Without the layout's fonts the preview is not usable for judging layout. It says
   so. Under WSL the extension supplies the common Office fonts.
-- **Pictures:** one picture, outside a repeating section. The frame rule is inferred.
+- **Pictures:** compared with Business Central for one picture, outside a repeating section.
+  The frame rule is inferred.
+- **HTML values and rows hidden when empty** are not rendered as Business Central renders them.
 - **Empty repeating sections** were compared with Business Central (four of them). Empty
   picture columns and missing columns were not.
 - **Ligatures** differ from Business Central.
@@ -230,6 +240,16 @@ measured.
   owner, with the captured dataset and with a synthetic one: pages, the logo, the notes about
   an unresolved field and unfilled pictures, and the title bar buttons. Redrawing on a file
   change was not reported on.
+
+### A second report, looked at after the spike
+
+Report 69650, a product label from an extension, with its dataset: 94 controls filled, two
+repeating sections of pictures inside a repeating section. Not committed; it is not a public
+document. No Business Central PDF of it was available, so nothing was compared.
+
+It showed three things report 1306 does not have: pictures inside repeating sections, which
+were not filled at first and now are; HTML values; and rows to hide when empty. The last two
+are reported in the preview and not implemented.
 
 ## Recommendation
 

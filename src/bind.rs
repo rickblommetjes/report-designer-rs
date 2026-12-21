@@ -15,6 +15,9 @@ use crate::markup::{Document, Element, Node, escape};
 use crate::package::{self, Package, Relationship};
 use crate::xml::{self, parse_prefix_mappings, xpath_select};
 
+const HIDE_ROW_IF_EMPTY: &str = "#BC:HideTableRowIfEmpty";
+const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+
 /// Repeating sections nested deeper than this are left as they are and reported.
 const MAX_REPEATER_DEPTH: usize = 8;
 
@@ -124,14 +127,26 @@ pub fn fill(layout: &[u8], dataset: &Dataset) -> Result<Filled, Error> {
             entry.bytes = document.to_bytes();
         }
     }
-    for (part, bytes) in media {
-        if let Some(entry) = package
+    for picture in media {
+        let rels = package
             .entries
             .iter_mut()
-            .find(|e| e.name.eq_ignore_ascii_case(&part))
-        {
-            entry.bytes = bytes;
-        }
+            .find(|e| e.name == picture.rels_part)
+            .ok_or_else(|| Error::Data(format!("`{}` is gone", picture.rels_part)))?;
+        let mut document = Document::parse(&rels.bytes)
+            .map_err(|e| Error::Part(rels.name.clone(), Box::new(e)))?;
+        let relationship = format!(
+            r#"<Relationship Id="{}" Type="{IMAGE}" Target="{}"/>"#,
+            picture.id,
+            escape(&picture.target)
+        );
+        document.root.append(Node::Raw(relationship.into_bytes()));
+        rels.bytes = document.to_bytes();
+        package.entries.push(package::Entry {
+            name: picture.part,
+            bytes: picture.bytes,
+            compressed: false,
+        });
     }
     Ok(Filled {
         docx: package::write(&package.entries)?,
@@ -143,11 +158,20 @@ struct Binder<'a> {
     data: &'a xml::Element,
     part: &'a str,
     relationships: &'a [Relationship],
-    /// Media parts to replace: part name and new bytes.
-    media: &'a mut Vec<(String, Vec<u8>)>,
+    /// Pictures from the dataset, to be added to the package.
+    media: &'a mut Vec<Picture>,
     /// The record each enclosing repeating section is at: its XPath and a position from 1.
     indexes: Vec<(String, usize)>,
     report: &'a mut BindReport,
+}
+
+struct Picture {
+    /// The relationships part of the story that shows the picture.
+    rels_part: String,
+    part: String,
+    id: String,
+    target: String,
+    bytes: Vec<u8>,
 }
 
 struct Bound {
@@ -218,8 +242,24 @@ impl Binder<'_> {
 
     fn control(&mut self, sdt: &mut Element) {
         let Some(bound) = self.read(sdt) else {
+            let tag = sdt
+                .child("w:sdtPr")
+                .and_then(|p| p.child("w:tag"))
+                .and_then(|t| t.attr("w:val"))
+                .unwrap_or_default()
+                .to_string();
             if let Some(content) = sdt.child_mut("w:sdtContent") {
                 self.walk(content);
+                // Business Central takes the table row out when the content is empty. This
+                // engine keeps it, and says so.
+                if tag == HIDE_ROW_IF_EMPTY && !shows_text(content) {
+                    self.report.unsupported.push(Issue {
+                        part: self.part.to_string(),
+                        control: "Hide Table Row If Empty".into(),
+                        xpath: String::new(),
+                        reason: "the content is empty; the table row Business Central would hide is kept".into(),
+                    });
+                }
             }
             return;
         };
@@ -231,7 +271,12 @@ impl Binder<'_> {
             let value = match xpath_select(self.data, &bound.xpath, &bound.prefixes).first() {
                 Some(element) => {
                     self.report.bound += 1;
-                    element.text()
+                    let value = element.text();
+                    if looks_like_html(&value) {
+                        let issue = self.issue(&bound, "the value is HTML, which Business Central formats; it is shown as its markup");
+                        self.report.unsupported.push(issue);
+                    }
+                    value
                 }
                 None => {
                     let issue = self.issue(&bound, "the XPath selects nothing in the dataset");
@@ -250,9 +295,6 @@ impl Binder<'_> {
             let issue = binder.issue(bound, reason);
             binder.report.unsupported.push(issue);
         };
-        if !self.indexes.is_empty() {
-            return refuse(self, "pictures inside repeating sections are not filled");
-        }
         let Some(value) = xpath_select(self.data, &bound.xpath, &bound.prefixes)
             .first()
             .map(|e| e.text())
@@ -283,16 +325,41 @@ impl Binder<'_> {
                 embed = e.attr("r:embed").map(str::to_string);
             }
         });
-        let target = embed
-            .and_then(|id| {
-                self.relationships
-                    .iter()
-                    .find(|r| r.source_part == self.part && r.id == id)
-            })
-            .and_then(|r| r.resolved.clone());
-        let Some(target) = target else {
+        let placeholder = embed.and_then(|id| {
+            self.relationships
+                .iter()
+                .find(|r| r.source_part == self.part && r.id == id && !r.external)
+        });
+        let Some(placeholder) = placeholder else {
             return refuse(self, "the control has no embedded picture to replace");
         };
+        // The picture becomes a part of its own, next to the placeholder: copies of a control in
+        // a repeating section each show their record's picture, and controls that share a
+        // placeholder do not overwrite each other.
+        let number = self.media.len() + 1;
+        let id = format!("rdrsPicture{number}");
+        let (folder, file) = placeholder
+            .target
+            .rsplit_once('/')
+            .map(|(folder, file)| (format!("{folder}/"), file))
+            .unwrap_or((String::new(), placeholder.target.as_str()));
+        let extension = file
+            .rsplit_once('.')
+            .map(|(_, extension)| extension)
+            .unwrap_or("bin");
+        let target = format!("{folder}rdrs-picture-{number}.{extension}");
+        let mut pointed = false;
+        find_mut(content, &mut |e| {
+            if e.name == "a:blip" {
+                pointed |= e.set_attr("r:embed", &id);
+            }
+        });
+        if !pointed {
+            return refuse(
+                self,
+                "the picture reference of the control is written in a way this engine does not change",
+            );
+        }
         // The frame keeps the picture's proportions inside the box the layout drew.
         find_mut(content, &mut |e| {
             if !matches!(e.name.as_str(), "wp:extent" | "a:ext") {
@@ -310,7 +377,13 @@ impl Binder<'_> {
                 e.set_attr("cy", &cy.to_string());
             }
         });
-        self.media.push((target, bytes));
+        self.media.push(Picture {
+            rels_part: placeholder.rels_part.clone(),
+            part: package::resolve(self.part, &target),
+            id,
+            target,
+            bytes,
+        });
         self.report.bound += 1;
     }
 
@@ -447,6 +520,23 @@ fn append_to_first_paragraph(element: &mut Element, node: &mut Option<Node>) {
     }
 }
 
+/// Whether any text run under the element has text other than white space.
+fn shows_text(element: &Element) -> bool {
+    let mut shown = false;
+    find(element, &mut |e| {
+        if e.name == "w:t" {
+            shown |= e.children.iter().any(|node| matches!(node, Node::Raw(bytes) if !bytes.iter().all(u8::is_ascii_whitespace)));
+        }
+    });
+    shown
+}
+
+/// A value that holds markup: an element's end tag or a self-closing element.
+fn looks_like_html(value: &str) -> bool {
+    let trimmed = value.trim_start();
+    trimmed.starts_with('<') && (value.contains("</") || value.contains("/>"))
+}
+
 fn find<'a>(element: &'a Element, visit: &mut dyn FnMut(&'a Element)) {
     visit(element);
     for child in element.elements() {
@@ -541,6 +631,13 @@ mod tests {
         assert_eq!(base64("aGVs\nbG8=").as_deref(), Some(b"hello".as_slice()));
         assert_eq!(base64("not base64!"), None);
         assert_eq!(base64(""), None);
+        assert!(
+            looks_like_html(" <div style=\"x\">a</div>")
+                && looks_like_html("<b>H225</b> text<br/>")
+        );
+        assert!(
+            !looks_like_html("a < b") && !looks_like_html("<none>") && !looks_like_html("1 </ 2")
+        );
         let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
         png.extend([0, 0, 2, 88, 0, 0, 1, 44]);
         assert_eq!(image_size(&png), Some((600, 300)));

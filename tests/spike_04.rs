@@ -365,19 +365,30 @@ fn a_dataset_captured_from_business_central_fills_the_invoice() {
     );
     assert_eq!(column("Totals/TotalAmountExclInclVAT"), ["5.328,30"]);
 
-    // The company logo replaces the placeholder, in a frame of its own proportions (2:1).
+    // The company logo is added as a part of its own, and the control shows it in a frame of
+    // the logo's proportions (2:1). The placeholder part is left as it was.
     let package = Package::read(&filled.docx).unwrap();
     assert!(
         package
-            .get("word/media/image2.bin")
+            .get("word/media/rdrs-picture-1.bin")
             .unwrap()
             .starts_with(&[0xFF, 0xD8]),
         "a JPEG"
+    );
+    assert_eq!(
+        package.get("word/media/image2.bin"),
+        Package::read(&layout).unwrap().get("word/media/image2.bin")
     );
     let header = String::from_utf8(package.get("word/header2.xml").unwrap().to_vec()).unwrap();
     assert!(
         header.contains(r#"<wp:extent cx="1080000" cy="540000""#),
         "{header}"
+    );
+    assert!(header.contains(r#"r:embed="rdrsPicture1""#), "{header}");
+    let warnings = Inventory::of(&filled.docx).unwrap().warnings;
+    assert!(
+        !warnings.iter().any(|w| w.code.starts_with("dangling")),
+        "every relationship resolves: {warnings:?}"
     );
 
     assert_eq!(layout, fixture(INVOICE));

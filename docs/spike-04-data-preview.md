@@ -63,8 +63,9 @@ layout.docx ──────────────────────�
 | `bind` | Fills a copy of the layout: text of bound controls, pictures, one item per record in repeating sections | No |
 | `engine` | Draws the filled copy; reports replaced fonts | Yes |
 
-Commands: `rdrs dataset`, `rdrs fill`, and `rdrs pages --data`. The extension has a "Show"
-choice between design and data and a "Choose dataset…" button, and redraws when the layout or
+Commands: `rdrs dataset`, `rdrs fill`, and `rdrs pages --data`. The extension has editor title
+buttons to switch between design and data, to open the other view to the side and to choose a
+dataset, and redraws when the layout or
 the dataset file changes. The layout file is never written; the filled document exists in
 memory, or where `rdrs fill` is told to put it.
 

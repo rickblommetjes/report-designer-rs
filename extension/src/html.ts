@@ -16,7 +16,7 @@ export type PreviewMessage =
     | { type: "busy" };
 
 /** What the preview page sends to the extension. */
-export type PreviewRequest = { type: "ready" } | { type: "mode"; mode: PreviewMode } | { type: "chooseDataset" };
+export type PreviewRequest = { type: "ready" };
 
 export function previewHtml(cspSource: string, nonce: string): string {
     return `<!DOCTYPE html>
@@ -28,10 +28,8 @@ export function previewHtml(cspSource: string, nonce: string): string {
 <title>Report Layout Preview</title>
 <style nonce="${nonce}">
     body { margin: 0; padding: 0; background: var(--vscode-editor-background, #1e1e1e); color: var(--vscode-foreground, #ccc); font-family: var(--vscode-font-family, sans-serif); font-size: var(--vscode-font-size, 13px); }
-    #bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; align-items: center; padding: 6px 16px; background: var(--vscode-editorWidget-background, #252526); border-bottom: 1px solid var(--vscode-editorWidget-border, #454545); }
+    #bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; align-items: center; padding: 2px 16px; font-size: 0.9em; background: var(--vscode-editorWidget-background, #252526); border-bottom: 1px solid var(--vscode-editorWidget-border, #454545); }
     #status { flex: 1; opacity: 0.85; }
-    button { background: var(--vscode-button-secondaryBackground, #3a3d41); color: var(--vscode-button-secondaryForeground, #fff); border: 0; padding: 3px 10px; cursor: pointer; }
-    button:hover { background: var(--vscode-button-secondaryHoverBackground, #45494e); }
     #dataset { opacity: 0.85; max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #notes { display: none; margin: 12px 16px 0; padding: 8px 16px; border: 1px solid var(--vscode-inputValidation-warningBorder, #b89500); background: var(--vscode-inputValidation-warningBackground, #352a05); }
     #notes p { margin: 4px 0; }
@@ -46,13 +44,7 @@ export function previewHtml(cspSource: string, nonce: string): string {
 <body>
 <div id="bar">
     <span id="status">Drawing the layout…</span>
-    <label for="mode">Show</label>
-    <select id="mode">
-        <option value="design">Design: field names</option>
-        <option value="data">Data: captured dataset</option>
-    </select>
     <span id="dataset"></span>
-    <button id="choose" type="button">Choose dataset…</button>
     <label for="zoom">Zoom</label>
     <select id="zoom">
         <option value="fit">Fit width</option>
@@ -73,24 +65,24 @@ export function previewHtml(cspSource: string, nonce: string): string {
     const error = document.getElementById("error");
     const container = document.getElementById("pages");
     const zoom = document.getElementById("zoom");
-    const mode = document.getElementById("mode");
     const dataset = document.getElementById("dataset");
     const notes = document.getElementById("notes");
     const note = document.getElementById("note");
 
     function describe(message) {
-        mode.value = message.mode;
-        dataset.textContent = message.dataset || "";
-        dataset.title = message.dataset || "";
+        const name = message.mode === "data" ? (message.dataset || "") : "";
+        dataset.textContent = name;
+        dataset.title = name;
+        view = message.mode === "data" ? "Data" : "Design";
         note.textContent = message.mode === "data"
             ? "Data view: the layout filled with the chosen dataset by ReportDesignerRS. Business Central is the reference; page breaks are approximate."
             : "Design view: fields show their names. Page breaks are approximate.";
     }
 
     function send(message) { if (vscode) { vscode.postMessage(message); } }
-    mode.addEventListener("change", () => send({ type: "mode", mode: mode.value }));
-    document.getElementById("choose").addEventListener("click", () => send({ type: "chooseDataset" }));
+
     let pages = [];
+    let view = "Design";
     const saved = vscode && vscode.getState();
     if (saved && saved.zoom) { zoom.value = saved.zoom; }
 
@@ -128,7 +120,7 @@ export function previewHtml(cspSource: string, nonce: string): string {
             error.style.display = "none";
             notes.replaceChildren(...message.notes.map((text) => { const p = document.createElement("p"); p.textContent = text; return p; }));
             notes.style.display = message.notes.length > 0 ? "block" : "none";
-            status.textContent = pages.length === 1 ? "1 page" : pages.length + " pages";
+            status.textContent = view + " · " + (pages.length === 1 ? "1 page" : pages.length + " pages");
             show();
         } else if (message.type === "error") {
             describe(message);

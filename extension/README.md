@@ -7,12 +7,12 @@ Open a `.docx` layout and its pages are shown. The preview is redrawn when the f
 disk. "Open Layout Preview to the Side" in the Explorer context menu opens it next to the
 current editor.
 
-The editor title bar has buttons to open a second preview to the side, to switch between the
-design and the data view, and to choose a dataset. The same choices are in the preview's own
-toolbar, where "Show" switches between two views:
+The editor title bar has the buttons, with the icons the Markdown editor uses: open the other
+view to the side (design left, data right), switch this editor between design and data, and
+choose a dataset. The two views:
 
 - **Design:** the layout as designed. Fields show their names.
-- **Data:** the layout filled with a dataset chosen with "Choose dataset…". The preview is
+- **Data:** the layout filled with a dataset chosen with "Choose Dataset…". The preview is
   redrawn when the dataset file changes too. Fields without a value in the dataset are shown
   empty and listed above the pages; so are fonts that had to be replaced.
 

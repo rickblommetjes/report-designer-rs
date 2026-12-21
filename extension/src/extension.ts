@@ -25,6 +25,8 @@ interface PreviewController {
 class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<LayoutDocument> {
     private renders = 0;
     private readonly previews = new Map<vscode.WebviewPanel, PreviewController>();
+    /** The view the next preview to open starts in, when a command asked for one. */
+    nextMode: PreviewMode | undefined;
 
     /** The preview that has the focus, if one has. */
     active(): PreviewController | undefined {
@@ -59,6 +61,11 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
         const stateKey = `preview:${document.uri.toString()}`;
         const state = this.context.workspaceState.get<{ mode: PreviewMode; dataset?: string }>(stateKey) ?? { mode: "design" };
         const remember = () => void this.context.workspaceState.update(stateKey, state);
+        // A preview opened to the side shows the other view: design left, data right.
+        if (this.nextMode) {
+            state.mode = this.nextMode;
+            this.nextMode = undefined;
+        }
         let datasetWatcher: vscode.Disposable | undefined;
         let current: string | undefined;
         let queued = false;
@@ -78,7 +85,7 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
             const shown = { mode: state.mode, dataset: state.dataset && path.basename(state.dataset) };
             try {
                 if (state.mode === "data" && !dataset) {
-                    throw new Error("No dataset chosen. Use \"Choose dataset…\" to pick a captured report dataset (XML).");
+                    throw new Error("No dataset chosen. Use the \"Choose Dataset…\" button in the editor title bar to pick a report dataset (XML) exported from Business Central.");
                 }
                 const result = await renderPages(await this.localPath(document.uri, directory), output, { ...this.options(), dataset });
                 post({
@@ -154,10 +161,6 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
             webview.onDidReceiveMessage((message: PreviewRequest) => {
                 if (message.type === "ready") {
                     void draw();
-                } else if (message.type === "mode") {
-                    setMode(message.mode);
-                } else if (message.type === "chooseDataset") {
-                    void chooseDataset();
                 }
             }),
             vscode.workspace.onDidChangeConfiguration((event) => {
@@ -218,6 +221,8 @@ export function activate(context: vscode.ExtensionContext): void {
                 void vscode.window.showInformationMessage("Select a .docx report layout first.");
                 return;
             }
+            const current = provider.active()?.mode();
+            provider.nextMode = current === "data" ? "design" : "data";
             await vscode.commands.executeCommand("vscode.openWith", target, VIEW_TYPE, vscode.ViewColumn.Beside);
         }),
     );

@@ -34,27 +34,27 @@
     "commands": [
       {
         "command": "reportDesigner.openPreviewToSide",
-        "title": "Open Layout Preview to the Side",
+        "title": "Open Data Preview to the Side",
         "category": "Report Designer",
         "icon": "$(open-preview)"
       },
       {
         "command": "reportDesigner.showData",
-        "title": "Show Layout with Data",
+        "title": "Show Preview with Data",
         "category": "Report Designer",
-        "icon": "$(database)"
+        "icon": "$(preview)"
       },
       {
         "command": "reportDesigner.showDesign",
-        "title": "Show Layout Design (Field Names)",
+        "title": "Show Design (Field Names)",
         "category": "Report Designer",
-        "icon": "$(symbol-field)"
+        "icon": "$(go-to-file)"
       },
       {
         "command": "reportDesigner.chooseDataset",
         "title": "Choose Dataset\u2026",
         "category": "Report Designer",
-        "icon": "$(folder-opened)"
+        "icon": "$(database)"
       }
     ],
     "menus": {

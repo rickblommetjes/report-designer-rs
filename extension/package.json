@@ -37,6 +37,24 @@
         "title": "Open Layout Preview to the Side",
         "category": "Report Designer",
         "icon": "$(open-preview)"
+      },
+      {
+        "command": "reportDesigner.showData",
+        "title": "Show Layout with Data",
+        "category": "Report Designer",
+        "icon": "$(database)"
+      },
+      {
+        "command": "reportDesigner.showDesign",
+        "title": "Show Layout Design (Field Names)",
+        "category": "Report Designer",
+        "icon": "$(symbol-field)"
+      },
+      {
+        "command": "reportDesigner.chooseDataset",
+        "title": "Choose Dataset\u2026",
+        "category": "Report Designer",
+        "icon": "$(folder-opened)"
       }
     ],
     "menus": {
@@ -51,6 +69,40 @@
         {
           "command": "reportDesigner.openPreviewToSide",
           "when": "resourceExtname == .docx"
+        },
+        {
+          "command": "reportDesigner.showData",
+          "when": "activeCustomEditorId == reportDesigner.layoutPreview"
+        },
+        {
+          "command": "reportDesigner.showDesign",
+          "when": "activeCustomEditorId == reportDesigner.layoutPreview"
+        },
+        {
+          "command": "reportDesigner.chooseDataset",
+          "when": "activeCustomEditorId == reportDesigner.layoutPreview"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "reportDesigner.openPreviewToSide",
+          "when": "activeCustomEditorId == reportDesigner.layoutPreview",
+          "group": "navigation@1"
+        },
+        {
+          "command": "reportDesigner.showData",
+          "when": "activeCustomEditorId == reportDesigner.layoutPreview && reportDesigner.previewMode != data",
+          "group": "navigation@2"
+        },
+        {
+          "command": "reportDesigner.showDesign",
+          "when": "activeCustomEditorId == reportDesigner.layoutPreview && reportDesigner.previewMode == data",
+          "group": "navigation@2"
+        },
+        {
+          "command": "reportDesigner.chooseDataset",
+          "when": "activeCustomEditorId == reportDesigner.layoutPreview",
+          "group": "navigation@3"
         }
       ]
     },

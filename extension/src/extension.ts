@@ -15,8 +15,31 @@ class LayoutDocument implements vscode.CustomDocument {
     dispose(): void {}
 }
 
+/** What the editor title buttons can ask of an open preview. */
+interface PreviewController {
+    mode(): PreviewMode;
+    setMode(mode: PreviewMode): void;
+    chooseDataset(): Promise<void>;
+}
+
 class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<LayoutDocument> {
     private renders = 0;
+    private readonly previews = new Map<vscode.WebviewPanel, PreviewController>();
+
+    /** The preview that has the focus, if one has. */
+    active(): PreviewController | undefined {
+        for (const [panel, controller] of this.previews) {
+            if (panel.active) {
+                return controller;
+            }
+        }
+        return undefined;
+    }
+
+    /** Tells the title bar which of "Show Data" and "Show Design" to offer. */
+    private updateContext(): void {
+        void vscode.commands.executeCommand("setContext", "reportDesigner.previewMode", this.active()?.mode());
+    }
 
     constructor(private readonly context: vscode.ExtensionContext) {}
 
@@ -47,6 +70,7 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
                 return;
             }
             running = true;
+            this.updateContext();
             post({ type: "busy" });
             // A new directory per render: the webview caches images by address.
             const output = path.join(directory, String(++this.renders));
@@ -116,7 +140,14 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
                 void draw();
             }
         };
+        const setMode = (mode: PreviewMode) => {
+            state.mode = mode === "data" ? "data" : "design";
+            remember();
+            void draw();
+        };
+        this.previews.set(panel, { mode: () => state.mode, setMode, chooseDataset });
         const subscriptions = [
+            panel.onDidChangeViewState(() => this.updateContext()),
             watcher,
             watcher.onDidChange(changed),
             watcher.onDidCreate(changed),
@@ -124,9 +155,7 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
                 if (message.type === "ready") {
                     void draw();
                 } else if (message.type === "mode") {
-                    state.mode = message.mode === "data" ? "data" : "design";
-                    remember();
-                    void draw();
+                    setMode(message.mode);
                 } else if (message.type === "chooseDataset") {
                     void chooseDataset();
                 }
@@ -140,6 +169,8 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
         panel.onDidDispose(() => {
             clearTimeout(timer);
             datasetWatcher?.dispose();
+            this.previews.delete(panel);
+            this.updateContext();
             subscriptions.forEach((subscription) => subscription.dispose());
             fs.rmSync(directory, { recursive: true, force: true });
         });
@@ -171,8 +202,12 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+    const provider = new LayoutPreviewProvider(context);
     context.subscriptions.push(
-        vscode.window.registerCustomEditorProvider(VIEW_TYPE, new LayoutPreviewProvider(context), {
+        vscode.commands.registerCommand("reportDesigner.showData", () => provider.active()?.setMode("data")),
+        vscode.commands.registerCommand("reportDesigner.showDesign", () => provider.active()?.setMode("design")),
+        vscode.commands.registerCommand("reportDesigner.chooseDataset", () => provider.active()?.chooseDataset()),
+        vscode.window.registerCustomEditorProvider(VIEW_TYPE, provider, {
             webviewOptions: { retainContextWhenHidden: true },
             supportsMultipleEditorsPerDocument: true,
         }),

@@ -1,6 +1,7 @@
 # Spike 1: WordCraft and Business Central Word layouts
 
-Status: complete, 2026-12-21. Test D (rendering in Business Central) was not executed.
+Status: complete, 2026-12-21. Test D (rendering in Business Central) was executed once, on one
+invoice with one line.
 
 ## Question
 
@@ -20,7 +21,11 @@ it stands for saving layouts.
 - On 2 layouts it silently drops a repeating section with its fields. On 1 it drops the
   glossary document.
 - A controlled font-size change does exactly what was asked and nothing else.
-- Whether Business Central renders the saved layouts correctly is unknown.
+- Business Central rendered one posted invoice from the saved layout. The PDF is identical,
+  pixel for pixel, to the PDF from the original layout. That is one document with one line on
+  one page.
+- Business Central refused all three layouts at first, the original included, because of a
+  template reference Microsoft's file carries.
 
 The conditions are in [Recommendation](#recommendation).
 
@@ -145,7 +150,7 @@ microsoft/BCApps. Tests A to C are `tests/spike_01.rs` and run with `cargo test`
 | Input | `StandardSalesInvoice.docx` |
 | Operation | `rdrs inspect` |
 | Expected | A machine-readable inventory naming the dataset part, its relationships, and every content control with its binding |
-| Actual | 34 parts, 27 relationships, 2 custom XML parts. `customXml/item1.xml` is the dataset of report 1306 `Standard_Sales_Invoice`, store `{AF7A6226-6056-400F-ADDA-E1ADA7C08250}`. 108 content controls, 80 of them in the body; 102 bound; 6 repeating sections with 6 items. Every XPath selects an element of the dataset part. No errors or warnings; one note about an external template path |
+| Actual | 34 parts, 27 relationships, 2 custom XML parts. `customXml/item1.xml` is the dataset of report 1306 `Standard_Sales_Invoice`, store `{AF7A6226-6056-400F-ADDA-E1ADA7C08250}`. 108 content controls, 80 of them in the body; 102 bound; 6 repeating sections with 6 items. Every XPath selects an element of the dataset part. One error: `external-template`, the reference Business Central rejects on import (see Test D) |
 | Status | **Pass** |
 | Evidence | `a_inventory_lists_the_business_central_structures` |
 
@@ -238,11 +243,49 @@ command layer.
 
 ### Test D: Business Central rendering
 
-**Not executed.** Importing a layout into a Business Central environment changes that
-environment, and that was not agreed for this spike.
+| | |
+|---|---|
+| Input | Three layouts for report 1306: the original (A), its unmodified save (B), and the font-size change of Test C (C). In each, the external template reference was removed first; see below |
+| Operation | Imported as Word layouts in a Business Central 29.1 sandbox (Base Application 29.1.57326) by the repository owner. Posted sales invoice 2330010 printed to PDF with each layout |
+| Expected | B renders like A. C renders like A except for the changed paragraph |
+| Actual | As expected |
+| Status | **Pass**, for this one document |
+| Evidence | The three PDFs, compared with MuPDF: extracted text lines with position, size and font, and the page rasterized at 216 dpi. The PDFs hold company data and are not in the repository |
 
-Nothing in Tests A to C stands in for it. That the saved layouts keep their bindings is a
-statement about their XML, not about what Business Central prints.
+- **A against B:** all 63 text lines have the same text, position, size and font. The rasterized
+  pages are identical in every pixel. Fields are filled, the invoice line is printed, the
+  company logo is in the header.
+- **A against C:** the first customer address line is 14 pt where it was 11 pt. The 45 lines
+  below it in the body sit 2 to 3 pt lower. Header and footer do not move. Nothing else
+  differs.
+- Business Central renders with Aspose.Words for .NET 26.10, per the PDF producer field.
+
+What this run does not cover:
+
+- **One invoice line.** A repeating section was rendered once, not repeated.
+- **One page.** No page break, no first-page versus following-page header.
+- **No VAT clause, fee or work description lines**, so four of the six repeating sections were
+  empty.
+- **One report.** The lost row alignment and cell spacing of Test B made no visible difference
+  here. Why was not examined; a table as wide as the page has nowhere to move. Another layout
+  may differ.
+- **Not the layouts known to fail.** Report 99000789 was not rendered.
+
+#### Business Central rejects an external template reference
+
+The first import failed for all three layouts with:
+
+> UnsupportedExternalContentFields: The Word layout contains unsupported fields or external
+> references: ExternalRelationship:attachedTemplate.
+
+`word/settings.xml` of Microsoft's layout has `w:attachedTemplate`, pointing through an external
+relationship at a `.dotx` on the author's desktop. Business Central ships the layout this way
+but does not accept it as an upload. 99 of the 384 layouts in the corpus have such a reference.
+
+WordCraft keeps the reference through a save. For the test it was removed from all three
+layouts with a one-off script: the element in `word/settings.xml` and the relationship in
+`word/_rels/settings.xml.rels`, nothing else. The harness now reports the reference as an
+error, `external-template`. It does not remove it.
 
 ## Preservation: where the losses come from
 
@@ -261,14 +304,16 @@ build without approval.
 
 ## Risks for Business Central compatibility
 
-1. **Rendering is untested.** See Test D.
+1. **Rendering is tested on one small document.** See Test D for what it leaves out.
 2. **Silent structural loss.** Deeply nested repeaters disappear without an error. A designer
    built on this would need the comparison from this harness as a gate before every save.
-3. **Visible formatting changes on an unmodified save.** A user who changes one font size would
-   also get re-aligned table rows.
-4. **Picture parts.** Business Central replaces picture placeholders at run time. The renamed
-   parts and changed content type may or may not matter.
-5. **A moving dependency.** No release, no API promise, and the DOCX code lives in a second
+3. **Formatting changes on an unmodified save.** They were invisible on the invoice of Test D.
+   The corpus has layouts that lose more, and none of those was rendered.
+4. **Picture parts.** The renamed parts and changed content type did no harm in Test D: the
+   logo was printed. The name grows with every save, which was tested for one save only.
+5. **Import validation.** Business Central checks uploads for things the engine does not know
+   about. One such rule was found by accident; there may be others.
+6. **A moving dependency.** No release, no API promise, and the DOCX code lives in a second
    repository pinned by revision.
 
 ## WebAssembly
@@ -319,6 +364,8 @@ For:
 
 - The structures Business Central binds to survived on 381 of 384 real layouts, with no code of
   ours in the way.
+- Business Central rendered a saved layout identically to the original, and a modified one with
+  exactly the intended change.
 - An edit through the model is precise and deterministic.
 - It can be consumed as a library today, and builds for WebAssembly.
 - It brings layout, rendering and PDF, which a report designer needs for preview and which we
@@ -326,28 +373,34 @@ For:
 
 Against, and therefore the conditions:
 
-1. **Test D must pass.** Until Business Central has rendered a saved layout correctly, binding
-   survival is unproven where it counts.
+1. **Rendering must hold beyond one invoice.** Test D passed for one line on one page. Repeated
+   lines, page breaks and other reports are untested.
 2. **WordCraft's writer must not be the save path as it is.** It changes formatting the user
    did not touch and can drop a repeating section silently. Either the losses are fixed in
    WordCraft, or WordCraft is used to read, lay out and preview while edits are applied to the
    original XML by another route. Which of the two is open, and needs its own evidence.
 3. **Every save must be checked.** The comparison in this harness, or its successor, has to
    reject a save that fails a critical check.
+4. **A saved layout must pass Business Central's import validation.** At least the external
+   template reference has to be removed.
 
-If Test D fails for reasons in WordCraft's output, this becomes a NO-GO for saving through
-WordCraft, and the question narrows to whether it is still useful for preview.
+If wider rendering tests fail for reasons in WordCraft's output, this becomes a NO-GO for saving
+through WordCraft, and the question narrows to whether it is still useful for preview.
 
 ## Next experiment
 
-**Spike 2: render three versions of one layout in Business Central and compare the PDFs.**
+**Spike 2: render the cases Test D left out.**
 
-For report 1306 in a sandbox: the original `StandardSalesInvoice.docx`, its unmodified save, and
-the font-size modification. Import each as a layout, run the report on the same posted invoice,
-and compare the PDFs for mapped fields, repeated lines, pictures, alignment and pagination.
+In the same sandbox, with the original and the unmodified save of each layout:
 
-It answers the open question of this spike, and it says which of the fidelity losses are visible
-in the result and which are noise. That decides between fixing WordCraft and editing the XML
-directly.
+1. Report 1306 on an invoice long enough to break across pages, with VAT clauses and a work
+   description, so every repeating section repeats and both headers are used.
+2. Report 99000789, `SubcontractorDispatchList.docx`, where the save drops the innermost
+   repeating section. This shows what Business Central does with such a layout: an import
+   error, or a report that prints without its components.
+3. One of the 33 layouts that lose row alignment, chosen for a table narrower than the page.
+
+It tells us whether the losses measured in Test B ever reach the printed page, which decides
+between fixing WordCraft and editing the XML directly.
 
 Not started.

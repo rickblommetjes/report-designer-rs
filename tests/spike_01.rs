@@ -53,15 +53,10 @@ fn a_inventory_lists_the_business_central_structures() {
         ),
         (34, 27, 2)
     );
-    assert_eq!(
-        inv.warnings
-            .iter()
-            .filter(|w| w.severity != Severity::Info)
-            .count(),
-        0,
-        "{:?}",
-        inv.warnings
-    );
+    // Microsoft ships this layout with a reference Business Central refuses on import.
+    let codes: Vec<&str> = inv.warnings.iter().map(|w| w.code.as_str()).collect();
+    assert_eq!(codes, ["external-template"], "{:?}", inv.warnings);
+    assert_eq!(inv.warnings[0].severity, Severity::Error);
 
     let dataset = inv
         .custom_xml_parts

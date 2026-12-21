@@ -173,13 +173,17 @@ impl Inventory {
                     ),
                 );
             }
-            if rel.external && rel.target.starts_with("file:") {
+            // Business Central refuses to import a layout that names an external template.
+            if rel.external && rel.rel_type.ends_with("/attachedTemplate") {
                 warn(
                     &mut warnings,
-                    Severity::Info,
-                    "external-file-target",
+                    Severity::Error,
+                    "external-template",
                     &rel.rels_part,
-                    format!("`{}` points outside the package: {}", rel.id, rel.target),
+                    format!(
+                        "`{}` names an external template, which Business Central rejects on import: {}",
+                        rel.id, rel.target
+                    ),
                 );
             }
         }

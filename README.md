@@ -16,7 +16,8 @@ Business Central depends on.
 
 Result: **conditional go**. On 381 of 384 real layouts WordCraft keeps every binding, content
 control and custom XML part. On none is the save lossless, and on 2 it silently drops a
-repeating section. Rendering in Business Central has not been tested.
+repeating section. Business Central rendered one posted invoice from a saved layout identically
+to the original; wider rendering is untested.
 
 The full findings, with evidence for each claim, are in
 [docs/spike-01-wordcraft.md](docs/spike-01-wordcraft.md).
@@ -110,8 +111,10 @@ findings stay true to the pinned revision.
 
 ## Known limitations
 
-- **No Business Central rendering test.** Nothing here shows that Business Central prints a
-  saved layout correctly.
+- **One Business Central rendering test**, run by hand: one invoice, one line, one page. It is
+  not automated and its PDFs are not in the repository.
+- **The harness reports an external template reference but does not remove it.** Business
+  Central rejects such a layout on import.
 - **The save is not lossless.** See the findings for what WordCraft drops.
 - **One kind of change.** `modify` sets the font size of a whole body paragraph.
 - **The checks are structural.** They compare XML, not rendered pages. A formatting change that

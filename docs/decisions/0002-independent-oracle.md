@@ -31,5 +31,6 @@ directly with `zip` and `quick-xml`. They do not depend on WordCraft. Only `engi
 - The oracle needed two corrections during the spike, both found by running it on 384 layouts:
   it matched headers by part name although WordCraft renumbers them, and it could not read
   UTF-16 dataset parts. Results from a single fixture would have been wrong in both directions.
-- The oracle encodes our belief about what Business Central needs. That belief is untested
-  until a layout is rendered in Business Central.
+- The oracle encodes our belief about what Business Central needs. One rendering test agrees
+  with it. It also missed a rule: it rated an external template reference as a note, and
+  Business Central rejects the import.

@@ -22,7 +22,7 @@ ReportDesignerRS is an experiment. Each spike answers one question with evidence
    evaluation loses something, a test asserts the loss, so the findings cannot drift from the
    code.
 9. **Avoid dependencies and abstractions that are not needed yet.** One crate, one binary.
-10. **No GUI, web front end or AI integration during Spike 1.**
+10. **No GUI, web front end or AI integration unless the current spike is about one.**
 11. **Record findings and decisions.** Findings go in `docs/spike-NN-*.md`, decisions in
     `docs/decisions/` as numbered records.
 12. **Do not claim compatibility without a passing real-document test.** A DOCX that opens is

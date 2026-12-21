@@ -1,6 +1,6 @@
 # Architecture
 
-This describes the Spike 1 harness. It is not the architecture of a report designer; none has
+This describes the harness of Spikes 1 and 2. It is not the architecture of a report designer; none has
 been designed.
 
 ## Shape
@@ -23,12 +23,12 @@ One crate, `report-designer-rs`, with a library and one binary, `rdrs`.
 
 | Module | Responsibility | Depends on |
 |---|---|---|
-| `engine` | Run WordCraft: load a DOCX into its model, optionally set a paragraph's font size, write it back | `wordcraft-docx`, `wordcraft-doc` |
+| `engine` | Run WordCraft: load a DOCX into its model, optionally set a paragraph's font size, write it back; lay a document out and draw a page as PNG | `wordcraft-docx`, `wordcraft-doc`, `wordcraft-layout`, `wordcraft-render`, `wordcraft-fonts` |
 | `package` | Read the ZIP: parts, content types, relationships and what they resolve to | `zip`, `sha2` |
 | `xml` | Parse a part into a small tree whose names follow namespaces, not prefixes | `quick-xml` |
 | `inventory` | List custom XML parts, stories, content controls and bindings; raise warnings | `package`, `xml` |
 | `compare` | Diff two inventories into named checks | `inventory` |
-| `main` | Command line: `inspect`, `roundtrip`, `modify`, `compare` | all of the above |
+| `main` | Command line: `inspect`, `roundtrip`, `modify`, `render`, `compare` | all of the above |
 
 ## Rules
 
@@ -37,12 +37,13 @@ call WordCraft. If WordCraft's reader misunderstands a structure, its writer wil
 a check built on the same code would agree too. See
 [ADR 0002](decisions/0002-independent-oracle.md).
 
-**WordCraft sits behind one module.** `engine.rs` is 50 lines and exposes two functions that
+**WordCraft sits behind one module.** `engine.rs` is about 100 lines and exposes functions that
 take and return bytes. Replacing the engine, or adding a second one to compare, touches nothing
 else. See [ADR 0001](decisions/0001-wordcraft-as-pinned-git-dependency.md).
 
-**Bytes in, bytes out.** The library does no file I/O. Only `main.rs` reads and writes files,
-and it refuses to write to its input.
+**Bytes in, bytes out.** Only `main.rs` reads and writes documents, and it refuses to write to
+its input. One library function reads files: `engine::load_fonts` loads a directory of fonts,
+and WordCraft itself reads the fonts installed on the system.
 
 ## How the comparison decides
 
@@ -75,4 +76,6 @@ otherwise. The list is in [spike-01-wordcraft.md](spike-01-wordcraft.md#harness)
   element of the same kind.
 - The inventory holds each part in memory; parts over 64 MiB are refused.
 - `modify` edits WordCraft's document model directly. It does not exercise WordCraft's command
-  layer, layout or rendering.
+  layer.
+- `render` has no oracle. Nothing in the test suite checks that a rendered page looks right;
+  the comparison with Word in Spike 2 was done by hand.

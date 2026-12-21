@@ -9,6 +9,15 @@ integration.
 
 ## Status
 
+Two spikes are complete.
+
+| Spike | Question | Result |
+|---|---|---|
+| [1](docs/spike-01-wordcraft.md) | Can WordCraft load, change and save a Business Central layout without breaking it? | Conditional go |
+| [2](docs/spike-02-preview.md) | Can WordCraft's layout and rendering draw a layout as page images, used as libraries? | Go for a read-only viewer |
+
+### Spike 1
+
 Spike 1 is complete. It asked whether the open-source
 [WordCraft](https://github.com/storytold/wordcraft) engine can load, change and save a genuine
 Business Central Word layout while preserving the custom XML parts and field bindings
@@ -21,6 +30,15 @@ to the original; wider rendering is untested.
 
 The full findings, with evidence for each claim, are in
 [docs/spike-01-wordcraft.md](docs/spike-01-wordcraft.md).
+
+### Spike 2
+
+WordCraft's layout and rendering crates work as libraries and draw a layout as PNG pages. With
+the layout's fonts available, page 1 of the invoice layout matches Word's own rendering to
+within 1 pt, with the same line breaks. All 384 layouts render. Pagination differs from Word in
+one place, and without the layout's fonts the picture is not faithful.
+
+Findings: [docs/spike-02-preview.md](docs/spike-02-preview.md).
 
 ## Spike 1 objectives
 
@@ -36,7 +54,7 @@ The full findings, with evidence for each claim, are in
 | Choice | Reason |
 |---|---|
 | Rust, edition 2024, minimum version 1.95 | WordCraft's requirement |
-| `wordcraft-docx` and `wordcraft-doc` as git dependencies, pinned to one revision | The engine under evaluation, used without forking or copying ([ADR 0001](docs/decisions/0001-wordcraft-as-pinned-git-dependency.md)) |
+| `wordcraft-docx`, `wordcraft-doc`, `wordcraft-layout`, `wordcraft-render` and `wordcraft-fonts` as git dependencies, pinned to one revision | The engine under evaluation, used without forking or copying ([ADR 0001](docs/decisions/0001-wordcraft-as-pinned-git-dependency.md)) |
 | `zip`, `quick-xml`, `sha2` | An inventory and comparison that read the package directly and do not depend on WordCraft ([ADR 0002](docs/decisions/0002-independent-oracle.md)) |
 | `serde`, `serde_json` | Machine-readable output |
 | One crate, one binary | Nothing here needs more |
@@ -56,11 +74,13 @@ src/
   inventory.rs   what a layout contains: custom XML, content controls, bindings
   compare.rs     what differs between two layouts
 tests/
-  spike_01.rs    Tests A, B and C against real layouts
+  spike_01.rs    Spike 1: Tests A, B and C against real layouts
+  spike_02.rs    Spike 2: rendering a layout page
   fixtures/      public Business Central layouts, with their license
 docs/
   architecture.md
   spike-01-wordcraft.md
+  spike-02-preview.md
   decisions/     architectural decision records
 AGENTS.md        development principles
 ```
@@ -89,6 +109,11 @@ cargo run -- roundtrip tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoi
 cargo run -- modify tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice.mod.docx \
     --paragraph CustomerAddress1 --font-size 14
 
+# Draw a page of the layout as an image
+cargo run -- render tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice.png
+cargo run -- render tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice-p2.png \
+    --page 2 --scale 3 --fonts /path/to/fonts
+
 # Compare any two layouts
 cargo run -- compare before.docx after.docx --json
 ```
@@ -116,6 +141,11 @@ findings stay true to the pinned revision.
 - **The harness reports an external template reference but does not remove it.** Business
   Central rejects such a layout on import.
 - **The save is not lossless.** See the findings for what WordCraft drops.
+- **The rendered page depends on the fonts available.** The layouts use Calibri and Segoe UI.
+  Without them WordCraft substitutes another font and text wraps differently. `--fonts` adds a
+  directory of font files.
+- **Rendering shows the layout, not a report.** Fields appear as their names. Page breaks are
+  WordCraft's and can differ from Word's.
 - **One kind of change.** `modify` sets the font size of a whole body paragraph.
 - **The checks are structural.** They compare XML, not rendered pages. A formatting change that
   keeps the same elements and attribute values in another place would pass.

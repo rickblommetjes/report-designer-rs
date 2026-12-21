@@ -30,6 +30,13 @@ Option 1. `Cargo.toml` depends on `wordcraft-docx` and `wordcraft-doc` at revisi
   want it.
 - A subprocess would hide the document model, which the modification test needs.
 
+## Update, Spike 2
+
+The same approach holds for layout and rendering. `wordcraft-layout`, `wordcraft-render` and
+`wordcraft-fonts` build as plain dependencies at the same revision, natively and for
+`wasm32-unknown-unknown`. The tree is 174 crates and a clean debug build takes about five
+minutes. `wordcraft-fonts` compiles OFL-licensed fonts into the binary.
+
 ## Consequences
 
 - The first build needs network access to GitHub.

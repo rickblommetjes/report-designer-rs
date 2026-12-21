@@ -22,6 +22,11 @@ Usage:
   rdrs modify <layout.docx> <output.docx> --paragraph <text> --font-size <points> [--force]
       Set the font size of the one body paragraph with exactly that text, and compare.
 
+  rdrs render <layout.docx> <output.png> [--page <n>] [--scale <pixels per point>]
+              [--fonts <directory>] [--force]
+      Draw one page of the layout with WordCraft. Defaults: page 1, scale 2.
+      --fonts adds the font files of a directory to the fonts used.
+
   rdrs compare <before.docx> <after.docx> [--json]
       Compare two layouts structurally.
 
@@ -33,7 +38,10 @@ are not, 2 on a usage or input error.";
 struct Args {
     positional: Vec<String>,
     paragraph: Option<String>,
+    fonts: Option<String>,
     font_size: Option<f32>,
+    page: usize,
+    scale: f32,
     summary: bool,
     json: bool,
     force: bool,
@@ -43,7 +51,10 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut args = Args {
         positional: Vec::new(),
         paragraph: None,
+        fonts: None,
         font_size: None,
+        page: 1,
+        scale: 2.0,
         summary: false,
         json: false,
         force: false,
@@ -63,6 +74,23 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
                     ));
                 }
                 args.font_size = Some(points);
+            }
+            "--fonts" => args.fonts = Some(value("--fonts")?),
+            "--page" => {
+                let text = value("--page")?;
+                args.page = text
+                    .parse()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| format!("--page: `{text}` is not a page number"))?;
+            }
+            "--scale" => {
+                let text = value("--scale")?;
+                args.scale = text
+                    .parse()
+                    .ok()
+                    .filter(|s| (0.1..=8.0).contains(s))
+                    .ok_or_else(|| format!("--scale: `{text}` is not between 0.1 and 8"))?;
             }
             "--summary" => args.summary = true,
             "--json" => args.json = true,
@@ -229,6 +257,26 @@ fn run() -> Result<ExitCode, String> {
             let result = engine::set_paragraph_font_size(&original, paragraph, points)
                 .map_err(|e| e.to_string())?;
             save_and_compare(input, &original, &output, result, args.json)
+        }
+        "render" => {
+            expect(2)?;
+            let (input, output) = (
+                &args.positional[0],
+                output_path(&args.positional[0], &args.positional[1], args.force)?,
+            );
+            if let Some(dir) = &args.fonts {
+                let (loaded, skipped) = engine::load_fonts(Path::new(dir));
+                println!("{loaded} font files loaded from {dir}, {skipped} skipped");
+            }
+            let image = engine::render_page(&read(input)?, args.page, args.scale)
+                .map_err(|e| e.to_string())?;
+            std::fs::write(&output, &image.png)
+                .map_err(|e| format!("{}: {e}", output.display()))?;
+            println!(
+                "page {} of {}: {}x{} pixels",
+                args.page, image.pages, image.width, image.height
+            );
+            Ok(ExitCode::SUCCESS)
         }
         "compare" => {
             expect(2)?;

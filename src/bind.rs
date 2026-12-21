@@ -273,7 +273,7 @@ impl Binder<'_> {
                     self.report.bound += 1;
                     let value = element.text();
                     if looks_like_html(&value) {
-                        let issue = self.issue(&bound, "the value is HTML, which Business Central formats; it is shown as its markup");
+                        let issue = self.issue(&bound, "the value holds HTML markup, which is shown as text; what Business Central prints for it was not observed");
                         self.report.unsupported.push(issue);
                     }
                     value

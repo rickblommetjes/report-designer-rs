@@ -128,8 +128,10 @@ Business Central draws then was not observed), and a value that is not a picture
 
 Reported and shown, but not as Business Central shows them:
 
-- **HTML values.** Business Central formats a value that is HTML. Here its markup is shown as
-  text.
+- **HTML values.** A value that holds HTML markup is shown as that markup. What Business
+  Central prints for it was not observed. According to the repository owner, Word layouts do
+  not format HTML today and Microsoft has announced a limited set of tags for 2026 release
+  wave 2 or 2027 release wave 1; that was not checked against a source.
 - **`#BC:HideTableRowIfEmpty`.** Business Central takes a table row out when the control's
   content is empty. Here the row stays.
 
@@ -232,7 +234,9 @@ measured.
   so. Under WSL the extension supplies the common Office fonts.
 - **Pictures:** compared with Business Central for one picture, outside a repeating section.
   The frame rule is inferred.
-- **HTML values and rows hidden when empty** are not rendered as Business Central renders them.
+- **HTML values** are shown as markup, and **rows hidden when empty** are kept. Neither was
+  compared with Business Central; the row hiding is described here from its tag, not from an
+  observation.
 - **Empty repeating sections** were compared with Business Central (four of them). Empty
   picture columns and missing columns were not.
 - **Ligatures** differ from Business Central.
@@ -249,7 +253,8 @@ document. No Business Central PDF of it was available, so nothing was compared.
 
 It showed three things report 1306 does not have: pictures inside repeating sections, which
 were not filled at first and now are; HTML values; and rows to hide when empty. The last two
-are reported in the preview and not implemented.
+are reported in the preview and not implemented. What Business Central does with either
+was not observed.
 
 ## Recommendation
 

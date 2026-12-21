@@ -239,6 +239,7 @@ fn b_round_trip_loses_the_innermost_of_five_nested_repeating_sections() {
             .iter()
             .any(|c| c.alias.as_deref() == Some("Repeater: Prod_Order_Component"))
     );
+    assert!(!comparison.check("repeating-sections").passed);
     assert!(!comparison.check("content-control-identity").passed);
     assert!(!comparison.check("visible-text").passed);
 }

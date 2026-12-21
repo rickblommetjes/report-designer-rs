@@ -195,6 +195,14 @@ impl Comparison {
                     && d.field != "text"
             })
             .count();
+        // A section that is gone shifts the controls after it; count the sections themselves too.
+        let sections = |inv: &Inventory| {
+            (
+                inv.summary.repeating_sections,
+                inv.summary.repeating_section_items,
+            )
+        };
+        let repeating = repeating + usize::from(sections(before) != sections(after));
         check(
             "repeating-sections",
             true,

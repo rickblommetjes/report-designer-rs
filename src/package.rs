@@ -1,7 +1,7 @@
 //! Reads a DOCX as an Open Packaging Conventions ZIP: entries, content types, relationships.
 
 use std::collections::BTreeMap;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -160,6 +160,31 @@ impl Package {
         }
         Ok(out)
     }
+}
+
+/// Writes entries as a ZIP package, in the order given. The same entries give the same bytes.
+pub fn write(entries: &[Entry]) -> Result<Vec<u8>, Error> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for entry in entries {
+        let method = if entry.compressed {
+            zip::CompressionMethod::Deflated
+        } else {
+            zip::CompressionMethod::Stored
+        };
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(method)
+            .last_modified_time(zip::DateTime::default());
+        writer
+            .start_file(entry.name.as_str(), options)
+            .map_err(|e| Error::Zip(format!("{}: {e}", entry.name)))?;
+        writer
+            .write_all(&entry.bytes)
+            .map_err(|e| Error::Zip(format!("{}: {e}", entry.name)))?;
+    }
+    Ok(writer
+        .finish()
+        .map_err(|e| Error::Zip(e.to_string()))?
+        .into_inner())
 }
 
 /// `word/_rels/document.xml.rels` belongs to `word/document.xml`; `_rels/.rels` to the package.

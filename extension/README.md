@@ -7,8 +7,17 @@ Open a `.docx` layout and its pages are shown. The preview is redrawn when the f
 disk. "Open Layout Preview to the Side" in the Explorer context menu opens it next to the
 current editor.
 
-What you see is the layout as designed: fields show their names, not report data. Page breaks
-are approximate and can differ from Word and Business Central.
+"Show" switches between two views:
+
+- **Design:** the layout as designed. Fields show their names.
+- **Data:** the layout filled with a dataset chosen with "Choose dataset…". The preview is
+  redrawn when the dataset file changes too. Fields without a value in the dataset are shown
+  empty and listed above the pages; so are fonts that had to be replaced.
+
+The dataset must be XML in the shape of the dataset part of a Word layout. The file Business
+Central writes with "Send to… XML Document" is not read yet. Pictures are not filled. Page
+breaks are approximate and can differ from Word and Business Central, which stays the
+reference.
 
 ## How it works
 

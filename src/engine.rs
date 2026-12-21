@@ -60,19 +60,25 @@ pub struct PageImage {
     pub png: Vec<u8>,
 }
 
+/// The pages of a document, and what the engine had to replace to draw them.
+pub struct Rendering {
+    pub pages: Vec<PageImage>,
+    /// Fonts the document asks for that are not available, each with the family drawn instead.
+    pub substituted_fonts: Vec<(String, String)>,
+}
+
 /// Lays the document out for print and draws one page. `page` counts from 1; `scale` is pixels
 /// per point.
 pub fn render_page(docx: &[u8], page: usize, scale: f32) -> Result<PageImage, Error> {
-    let mut images = render(docx, Some(page), scale)?;
-    Ok(images.remove(0))
+    Ok(render(docx, Some(page), scale)?.pages.remove(0))
 }
 
 /// Lays the document out for print and draws every page, in order.
-pub fn render_pages(docx: &[u8], scale: f32) -> Result<Vec<PageImage>, Error> {
+pub fn render_pages(docx: &[u8], scale: f32) -> Result<Rendering, Error> {
     render(docx, None, scale)
 }
 
-fn render(docx: &[u8], only: Option<usize>, scale: f32) -> Result<Vec<PageImage>, Error> {
+fn render(docx: &[u8], only: Option<usize>, scale: f32) -> Result<Rendering, Error> {
     let document = wordcraft_docx::read(docx).map_err(|e| Error::Engine(format!("read: {e}")))?;
     let options = wordcraft_layout::LayoutOptions {
         view: wordcraft_layout::ViewMode::Print,
@@ -110,7 +116,17 @@ fn render(docx: &[u8], only: Option<usize>, scale: f32) -> Result<Vec<PageImage>
             png,
         });
     }
-    Ok(images)
+    let mut substituted_fonts: Vec<(String, String)> = layout
+        .substituted_fonts()
+        .into_iter()
+        .map(|(requested, face)| (requested, face.family.clone()))
+        .collect();
+    substituted_fonts.sort();
+    substituted_fonts.dedup();
+    Ok(Rendering {
+        pages: images,
+        substituted_fonts,
+    })
 }
 
 /// Makes the font files of a directory available to layout and rendering, next to the fonts

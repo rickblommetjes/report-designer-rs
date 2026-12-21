@@ -7,9 +7,12 @@
 //!
 //! The first two never call the third.
 
+pub mod bind;
 pub mod compare;
+pub mod dataset;
 pub mod engine;
 pub mod inventory;
+pub mod markup;
 pub mod package;
 pub mod xml;
 
@@ -22,6 +25,8 @@ pub enum Error {
     /// An error in a named package part.
     Part(String, Box<Error>),
     Engine(String),
+    /// A dataset that cannot be read or does not fit the layout.
+    Data(String),
 }
 
 impl fmt::Display for Error {
@@ -31,6 +36,7 @@ impl fmt::Display for Error {
             Error::Xml(message) => write!(f, "invalid XML: {message}"),
             Error::Part(part, error) => write!(f, "{part}: {error}"),
             Error::Engine(message) => write!(f, "WordCraft: {message}"),
+            Error::Data(message) => write!(f, "dataset: {message}"),
         }
     }
 }

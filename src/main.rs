@@ -3,8 +3,11 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Instant;
 
+use report_designer_rs::bind;
 use report_designer_rs::compare::Comparison;
+use report_designer_rs::dataset::Dataset;
 use report_designer_rs::engine;
 use report_designer_rs::inventory::{Inventory, Severity};
 
@@ -27,9 +30,19 @@ Usage:
       Draw one page of the layout with WordCraft. Defaults: page 1, scale 2.
       --fonts adds the font files of a directory to the fonts used.
 
-  rdrs pages <layout.docx> <output directory> [--scale <pixels per point>] [--fonts <directory>]
+  rdrs pages <layout.docx> <output directory> [--data <dataset.xml>]
+             [--scale <pixels per point>] [--fonts <directory>]
       Draw every page as page-1.png, page-2.png, ... in the directory, which is created
-      if needed, and print a JSON description of them.
+      if needed, and print a JSON description of them. With --data, the layout is first
+      filled with the dataset, in memory.
+
+  rdrs dataset <dataset.xml>
+      Print the structure of a captured report dataset as JSON: data items, record
+      counts and columns.
+
+  rdrs fill <layout.docx> <dataset.xml> <output.docx> [--force]
+      Write a copy of the layout filled with the dataset and print what was bound as
+      JSON. Exit status 1 when a binding selects nothing in the dataset.
 
   rdrs compare <before.docx> <after.docx> [--json]
       Compare two layouts structurally.
@@ -43,6 +56,7 @@ struct Args {
     positional: Vec<String>,
     paragraph: Option<String>,
     fonts: Option<String>,
+    data: Option<String>,
     font_size: Option<f32>,
     page: usize,
     scale: f32,
@@ -56,6 +70,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
         positional: Vec::new(),
         paragraph: None,
         fonts: None,
+        data: None,
         font_size: None,
         page: 1,
         scale: 2.0,
@@ -80,6 +95,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
                 args.font_size = Some(points);
             }
             "--fonts" => args.fonts = Some(value("--fonts")?),
+            "--data" => args.data = Some(value("--data")?),
             "--page" => {
                 let text = value("--page")?;
                 args.page = text
@@ -288,12 +304,34 @@ fn run() -> Result<ExitCode, String> {
             if let Some(dir) = &args.fonts {
                 engine::load_fonts(Path::new(dir));
             }
-            let images =
-                engine::render_pages(&read(input)?, args.scale).map_err(|e| e.to_string())?;
+            let layout = read(input)?;
+            let mut timings = serde_json::Map::new();
+            let mut time = |name: &str, since: Instant| {
+                timings.insert(name.into(), (since.elapsed().as_secs_f64() * 1000.0).into())
+            };
+            let mut binding = None;
+            let document = match &args.data {
+                Some(path) => {
+                    let start = Instant::now();
+                    let dataset =
+                        Dataset::parse(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
+                    time("dataset", start);
+                    let start = Instant::now();
+                    let filled = bind::fill(&layout, &dataset).map_err(|e| e.to_string())?;
+                    time("binding", start);
+                    binding = Some(filled.report);
+                    filled.docx
+                }
+                None => layout,
+            };
+            let start = Instant::now();
+            let rendering =
+                engine::render_pages(&document, args.scale).map_err(|e| e.to_string())?;
+            time("rendering", start);
             std::fs::create_dir_all(directory)
                 .map_err(|e| format!("{}: {e}", directory.display()))?;
             let mut pages = Vec::new();
-            for (index, image) in images.iter().enumerate() {
+            for (index, image) in rendering.pages.iter().enumerate() {
                 let file = format!("page-{}.png", index + 1);
                 std::fs::write(directory.join(&file), &image.png)
                     .map_err(|e| format!("{file}: {e}"))?;
@@ -301,11 +339,45 @@ fn run() -> Result<ExitCode, String> {
                     serde_json::json!({"file": file, "width": image.width, "height": image.height}),
                 );
             }
+            let fonts: Vec<_> = rendering
+                .substituted_fonts
+                .iter()
+                .map(|(requested, used)| serde_json::json!({"requested": requested, "used": used}))
+                .collect();
             println!(
                 "{}",
-                serde_json::json!({"scale": args.scale, "pages": pages})
+                serde_json::json!({"scale": args.scale, "pages": pages, "substituted_fonts": fonts, "binding": binding, "timings_ms": timings})
             );
             Ok(ExitCode::SUCCESS)
+        }
+        "dataset" => {
+            expect(1)?;
+            let path = &args.positional[0];
+            let dataset = Dataset::parse(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
+            let description = serde_json::json!({"report": dataset.report, "namespace": dataset.namespace(), "structure": dataset.describe()});
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&description).map_err(|e| e.to_string())?
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        "fill" => {
+            expect(3)?;
+            let (input, data) = (&args.positional[0], &args.positional[1]);
+            let output = output_path(input, &args.positional[2], args.force)?;
+            let dataset = Dataset::parse(&read(data)?).map_err(|e| format!("{data}: {e}"))?;
+            let filled = bind::fill(&read(input)?, &dataset).map_err(|e| e.to_string())?;
+            std::fs::write(&output, &filled.docx)
+                .map_err(|e| format!("{}: {e}", output.display()))?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&filled.report).map_err(|e| e.to_string())?
+            );
+            Ok(if filled.report.unresolved.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
         }
         "compare" => {
             expect(2)?;

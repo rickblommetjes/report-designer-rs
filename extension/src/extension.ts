@@ -3,8 +3,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-import { PreviewMessage, previewHtml } from "./html";
-import { findRdrs, renderPages, wslOfficeFonts } from "./renderer";
+import { PreviewMessage, PreviewMode, PreviewRequest, previewHtml } from "./html";
+import { findRdrs, previewNotes, renderPages, wslOfficeFonts } from "./renderer";
 
 const VIEW_TYPE = "reportDesigner.layoutPreview";
 /** Pixels per point: sharp on a high-density display at 100% zoom. */
@@ -32,6 +32,11 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
         webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.file(directory)] };
 
         const post = (message: PreviewMessage) => void webview.postMessage(message);
+        // The view of a layout is remembered: which dataset, and whether it is shown.
+        const stateKey = `preview:${document.uri.toString()}`;
+        const state = this.context.workspaceState.get<{ mode: PreviewMode; dataset?: string }>(stateKey) ?? { mode: "design" };
+        const remember = () => void this.context.workspaceState.update(stateKey, state);
+        let datasetWatcher: vscode.Disposable | undefined;
         let current: string | undefined;
         let queued = false;
         let running = false;
@@ -45,10 +50,17 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
             post({ type: "busy" });
             // A new directory per render: the webview caches images by address.
             const output = path.join(directory, String(++this.renders));
+            const dataset = state.mode === "data" ? state.dataset : undefined;
+            const shown = { mode: state.mode, dataset: state.dataset && path.basename(state.dataset) };
             try {
-                const result = await renderPages(await this.localPath(document.uri, directory), output, this.options());
+                if (state.mode === "data" && !dataset) {
+                    throw new Error("No dataset chosen. Use \"Choose dataset…\" to pick a captured report dataset (XML).");
+                }
+                const result = await renderPages(await this.localPath(document.uri, directory), output, { ...this.options(), dataset });
                 post({
                     type: "pages",
+                    ...shown,
+                    notes: previewNotes(result),
                     pages: result.pages.map((page) => ({
                         src: webview.asWebviewUri(vscode.Uri.file(page.path)).toString(),
                         width: page.width / result.scale,
@@ -60,7 +72,7 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
                 }
                 current = output;
             } catch (error) {
-                post({ type: "error", message: error instanceof Error ? error.message : String(error) });
+                post({ type: "error", ...shown, message: error instanceof Error ? error.message : String(error) });
             } finally {
                 running = false;
                 if (queued) {
@@ -79,13 +91,44 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
             clearTimeout(timer);
             timer = setTimeout(() => void draw(), 300);
         };
+        const watchDataset = () => {
+            datasetWatcher?.dispose();
+            datasetWatcher = undefined;
+            if (state.dataset) {
+                const file = vscode.Uri.file(state.dataset);
+                const fileWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(file, ".."), path.basename(state.dataset)));
+                datasetWatcher = vscode.Disposable.from(fileWatcher, fileWatcher.onDidChange(changed), fileWatcher.onDidCreate(changed));
+            }
+        };
+        watchDataset();
+        const chooseDataset = async () => {
+            const picked = await vscode.window.showOpenDialog({
+                title: "Choose a captured report dataset",
+                canSelectMany: false,
+                filters: { "Report dataset": ["xml"] },
+                defaultUri: state.dataset ? vscode.Uri.file(state.dataset) : vscode.Uri.joinPath(document.uri, ".."),
+            });
+            if (picked?.[0]) {
+                state.dataset = picked[0].fsPath;
+                state.mode = "data";
+                remember();
+                watchDataset();
+                void draw();
+            }
+        };
         const subscriptions = [
             watcher,
             watcher.onDidChange(changed),
             watcher.onDidCreate(changed),
-            webview.onDidReceiveMessage((message: { type?: string }) => {
+            webview.onDidReceiveMessage((message: PreviewRequest) => {
                 if (message.type === "ready") {
                     void draw();
+                } else if (message.type === "mode") {
+                    state.mode = message.mode === "data" ? "data" : "design";
+                    remember();
+                    void draw();
+                } else if (message.type === "chooseDataset") {
+                    void chooseDataset();
                 }
             }),
             vscode.workspace.onDidChangeConfiguration((event) => {
@@ -96,6 +139,7 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
         ];
         panel.onDidDispose(() => {
             clearTimeout(timer);
+            datasetWatcher?.dispose();
             subscriptions.forEach((subscription) => subscription.dispose());
             fs.rmSync(directory, { recursive: true, force: true });
         });

@@ -9,13 +9,14 @@ no Business Central integration.
 
 ## Status
 
-Three spikes are complete.
+Three spikes are complete and a fourth is in progress.
 
 | Spike | Question | Result |
 |---|---|---|
 | [1](docs/spike-01-wordcraft.md) | Can WordCraft load, change and save a Business Central layout without breaking it? | Conditional go |
 | [2](docs/spike-02-preview.md) | Can WordCraft's layout and rendering draw a layout as page images, used as libraries? | Go for a read-only viewer |
 | [3](docs/spike-03-viewer.md) | Can a thin VS Code extension show a layout and follow changes to the file? | Yes: a layout opens as pages in VS Code under WSL |
+| [4](docs/spike-04-data-preview.md) | Can a layout be filled with a captured report dataset and previewed faithfully? | In progress: filling works on sample and synthetic data; no Business Central dataset or reference PDF yet |
 
 ### Spike 1
 
@@ -74,15 +75,20 @@ src/
   xml.rs         small namespace-aware XML tree
   inventory.rs   what a layout contains: custom XML, content controls, bindings
   compare.rs     what differs between two layouts
+  dataset.rs     a captured report dataset
+  markup.rs      XML tree that writes back what it read
+  bind.rs        fills a copy of a layout with a dataset
 tests/
   spike_01.rs    Spike 1: Tests A, B and C against real layouts
   spike_02.rs    Spike 2: rendering a layout page
+  spike_04.rs    Spike 4: filling a layout with a dataset
   fixtures/      public Business Central layouts, with their license
 docs/
   architecture.md
   spike-01-wordcraft.md
   spike-02-preview.md
   spike-03-viewer.md
+  spike-04-data-preview.md
   decisions/     architectural decision records
 extension/       VS Code extension: read-only layout preview (see extension/README.md)
 AGENTS.md        development principles
@@ -120,6 +126,11 @@ cargo run -- render tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice-
 # Draw every page into a directory and describe them as JSON
 cargo run -- pages tests/fixtures/bcapps/StandardSalesInvoice.docx out/pages
 
+# Fill the layout with a dataset: describe the dataset, write a filled copy, or draw it
+cargo run -- dataset dataset.xml
+cargo run -- fill tests/fixtures/bcapps/StandardSalesInvoice.docx dataset.xml out/filled.docx
+cargo run -- pages tests/fixtures/bcapps/StandardSalesInvoice.docx out/pages --data dataset.xml
+
 # Compare any two layouts
 cargo run -- compare before.docx after.docx --json
 ```
@@ -151,8 +162,10 @@ findings stay true to the pinned revision.
 - **The rendered page depends on the fonts available.** The layouts use Calibri and Segoe UI.
   Without them WordCraft substitutes another font and text wraps differently. `--fonts` adds a
   directory of font files.
-- **Rendering shows the layout, not a report.** Fields appear as their names. Page breaks are
-  WordCraft's and can differ from Word's.
+- **Page breaks are WordCraft's** and can differ from Word's and Business Central's.
+- **Filling with data is unproven against Business Central.** It reads one dataset shape, the
+  XML part of a Word layout, and not yet the file Business Central exports. Pictures are not
+  filled. No result has been compared with a Business Central PDF.
 - **One kind of change.** `modify` sets the font size of a whole body paragraph.
 - **The checks are structural.** They compare XML, not rendered pages. A formatting change that
   keeps the same elements and attribute values in another place would pass.

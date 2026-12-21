@@ -13,16 +13,38 @@ export interface PageFile {
     height: number;
 }
 
+export interface BindingIssue {
+    part: string;
+    control: string;
+    xpath: string;
+    reason: string;
+}
+
+/** What filling the layout with a dataset did. */
+export interface Binding {
+    bound: number;
+    repeaters: { part: string; control: string; xpath: string; records: number }[];
+    unresolved: BindingIssue[];
+    unsupported: BindingIssue[];
+}
+
 export interface RenderResult {
     /** Pixels per point the pages were drawn at. */
     scale: number;
     pages: PageFile[];
+    /** Fonts the layout asks for that were replaced. */
+    substitutedFonts: { requested: string; used: string }[];
+    /** Present when a dataset was used. */
+    binding?: Binding;
+    timingsMs: Record<string, number>;
 }
 
 export interface RenderOptions {
     rdrs: string;
     scale: number;
     fontDirectory?: string;
+    /** A captured report dataset to fill the layout with. */
+    dataset?: string;
 }
 
 /** Draws every page of `layout` into `outputDirectory`, which is created if needed. */
@@ -30,6 +52,9 @@ export function renderPages(layout: string, outputDirectory: string, options: Re
     const args = ["pages", layout, outputDirectory, "--scale", String(options.scale)];
     if (options.fontDirectory) {
         args.push("--fonts", options.fontDirectory);
+    }
+    if (options.dataset) {
+        args.push("--data", options.dataset);
     }
     return new Promise((resolve, reject) => {
         execFile(options.rdrs, args, { maxBuffer: 16 * 1024 * 1024, timeout: 120_000 }, (error, stdout, stderr) => {
@@ -40,10 +65,19 @@ export function renderPages(layout: string, outputDirectory: string, options: Re
                 return;
             }
             try {
-                const result = JSON.parse(stdout) as { scale: number; pages: { file: string; width: number; height: number }[] };
+                const result = JSON.parse(stdout) as {
+                    scale: number;
+                    pages: { file: string; width: number; height: number }[];
+                    substituted_fonts: { requested: string; used: string }[];
+                    binding: Binding | null;
+                    timings_ms: Record<string, number>;
+                };
                 resolve({
                     scale: result.scale,
                     pages: result.pages.map((p) => ({ path: path.join(outputDirectory, p.file), width: p.width, height: p.height })),
+                    substitutedFonts: result.substituted_fonts,
+                    binding: result.binding ?? undefined,
+                    timingsMs: result.timings_ms,
                 });
             } catch {
                 reject(new Error(`rdrs gave an unexpected answer: ${stdout.slice(0, 200)}`));
@@ -87,4 +121,25 @@ export function wslOfficeFonts(cacheDirectory: string, windowsFonts = "/mnt/c/Wi
         }
     }
     return cacheDirectory;
+}
+
+/** What the reader of a preview has to know about it, one line each. */
+export function previewNotes(result: RenderResult): string[] {
+    const notes: string[] = [];
+    if (result.substitutedFonts.length > 0) {
+        const list = result.substitutedFonts.map((f) => `${f.requested} (drawn with ${f.used})`).join(", ");
+        notes.push(`Fonts not available: ${list}. Line and page breaks will differ from Business Central.`);
+    }
+    const binding = result.binding;
+    if (binding) {
+        if (binding.unresolved.length > 0) {
+            const names = [...new Set(binding.unresolved.map((i) => i.control.replace(/^#Nav: /, "")))];
+            notes.push(`${binding.unresolved.length} fields have no value in the dataset and are shown empty: ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""}`);
+        }
+        if (binding.unsupported.length > 0) {
+            const names = binding.unsupported.map((i) => `${i.control.replace(/^#Nav: /, "")} (${i.reason})`);
+            notes.push(`Not filled: ${names.join(", ")}`);
+        }
+    }
+    return notes;
 }

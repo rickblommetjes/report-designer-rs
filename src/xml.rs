@@ -3,6 +3,8 @@
 //! Names are reported by namespace, not by the prefix a writer happened to choose, so two
 //! serializations of the same markup compare equal.
 
+use std::collections::BTreeMap;
+
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
@@ -185,7 +187,7 @@ fn qualified(namespace: Option<&str>, local: &str) -> String {
     }
 }
 
-fn namespace_of(result: ResolveResult) -> Result<Option<String>, Error> {
+pub(crate) fn namespace_of(result: ResolveResult) -> Result<Option<String>, Error> {
     match result {
         ResolveResult::Unbound => Ok(None),
         ResolveResult::Bound(ns) => Ok(Some(String::from_utf8_lossy(ns.as_ref()).into_owned())),
@@ -196,7 +198,7 @@ fn namespace_of(result: ResolveResult) -> Result<Option<String>, Error> {
     }
 }
 
-fn open(
+pub(crate) fn open(
     reader: &NsReader<&[u8]>,
     namespace: Option<String>,
     start: &BytesStart,
@@ -324,6 +326,77 @@ pub fn parse(bytes: &[u8]) -> Result<Element, Error> {
         }
     }
     root.ok_or_else(|| Error::Xml("no root element".into()))
+}
+
+/// `xmlns:ns0='urn:a' xmlns:ns1='urn:b'` as prefix → namespace.
+pub fn parse_prefix_mappings(mappings: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut rest = mappings;
+    while let Some(start) = rest.find("xmlns:") {
+        rest = &rest[start + "xmlns:".len()..];
+        let Some((prefix, after)) = rest.split_once('=') else {
+            break;
+        };
+        let after = after.trim_start();
+        let Some(quote) = after.chars().next().filter(|c| *c == '\'' || *c == '"') else {
+            break;
+        };
+        let Some((uri, tail)) = after[1..].split_once(quote) else {
+            break;
+        };
+        out.insert(prefix.trim().to_string(), uri.to_string());
+        rest = tail;
+    }
+    out
+}
+
+/// Evaluates the XPath subset bindings use: absolute child steps `prefix:name` or
+/// `prefix:name[n]`. Anything else selects nothing.
+pub fn xpath_select<'a>(
+    root: &'a Element,
+    xpath: &str,
+    prefixes: &BTreeMap<String, String>,
+) -> Vec<&'a Element> {
+    let Some(path) = xpath.strip_prefix('/') else {
+        return Vec::new();
+    };
+    let mut current: Vec<&Element> = Vec::new();
+    for (depth, step) in path.split('/').enumerate() {
+        let (name, position) = match step.split_once('[') {
+            Some((name, rest)) => {
+                match rest.strip_suffix(']').and_then(|n| n.parse::<usize>().ok()) {
+                    Some(n) if n > 0 => (name, Some(n)),
+                    _ => return Vec::new(),
+                }
+            }
+            None => (step, None),
+        };
+        let (namespace, local) = match name.split_once(':') {
+            Some((prefix, local)) => match prefixes.get(prefix) {
+                Some(uri) => (Some(uri.as_str()), local),
+                None => return Vec::new(),
+            },
+            None => (None, name),
+        };
+        let matches = |e: &&Element| e.local == local && e.namespace.as_deref() == namespace;
+        let candidates: Vec<&Element> = if depth == 0 {
+            Some(root).into_iter().filter(matches).collect()
+        } else {
+            current
+                .iter()
+                .flat_map(|e| e.elements())
+                .filter(matches)
+                .collect()
+        };
+        current = match position {
+            Some(n) => candidates.get(n - 1).copied().into_iter().collect(),
+            None => candidates,
+        };
+        if current.is_empty() {
+            return current;
+        }
+    }
+    current
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::Error;
 use crate::package::{ContentTypes, Package, Relationship, sha256_hex};
-use crate::xml::{self, Element};
+use crate::xml::{self, Element, parse_prefix_mappings, xpath_select};
 
 const REL_CUSTOM_XML: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml";
@@ -441,7 +441,7 @@ fn custom_xml_parts(
     parts
 }
 
-fn bc_dataset(root: &Element) -> Option<BcDataset> {
+pub fn bc_dataset(root: &Element) -> Option<BcDataset> {
     if root.local != BC_ROOT {
         return None;
     }
@@ -752,7 +752,7 @@ fn binding(properties: &Element, stores: &[CustomXmlPart]) -> Option<Binding> {
     let selects = |s: &CustomXmlPart| {
         s.root
             .as_ref()
-            .is_some_and(|root| xpath_selects(root, &xpath, &prefixes))
+            .is_some_and(|root| !xpath_select(root, &xpath, &prefixes).is_empty())
     };
     // Word falls back to the namespace of the XPath when no store has the named id.
     let resolves = match store {
@@ -767,73 +767,6 @@ fn binding(properties: &Element, stores: &[CustomXmlPart]) -> Option<Binding> {
         store_part: store.map(|s| s.part.clone()),
         resolves,
     })
-}
-
-/// `xmlns:ns0='urn:a' xmlns:ns1='urn:b'` as prefix → namespace.
-fn parse_prefix_mappings(mappings: &str) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    let mut rest = mappings;
-    while let Some(start) = rest.find("xmlns:") {
-        rest = &rest[start + "xmlns:".len()..];
-        let Some((prefix, after)) = rest.split_once('=') else {
-            break;
-        };
-        let after = after.trim_start();
-        let Some(quote) = after.chars().next().filter(|c| *c == '\'' || *c == '"') else {
-            break;
-        };
-        let Some((uri, tail)) = after[1..].split_once(quote) else {
-            break;
-        };
-        out.insert(prefix.trim().to_string(), uri.to_string());
-        rest = tail;
-    }
-    out
-}
-
-/// Evaluates the XPath subset bindings use: absolute child steps `prefix:name` or
-/// `prefix:name[n]`. Anything else counts as not selecting.
-fn xpath_selects(root: &Element, xpath: &str, prefixes: &BTreeMap<String, String>) -> bool {
-    let Some(path) = xpath.strip_prefix('/') else {
-        return false;
-    };
-    let mut current: Vec<&Element> = Vec::new();
-    for (depth, step) in path.split('/').enumerate() {
-        let (name, position) = match step.split_once('[') {
-            Some((name, rest)) => {
-                match rest.strip_suffix(']').and_then(|n| n.parse::<usize>().ok()) {
-                    Some(n) if n > 0 => (name, Some(n)),
-                    _ => return false,
-                }
-            }
-            None => (step, None),
-        };
-        let (namespace, local) = match name.split_once(':') {
-            Some((prefix, local)) => match prefixes.get(prefix) {
-                Some(uri) => (Some(uri.as_str()), local),
-                None => return false,
-            },
-            None => (None, name),
-        };
-        let matches = |e: &&Element| e.local == local && e.namespace.as_deref() == namespace;
-        let candidates: Vec<&Element> = if depth == 0 {
-            Some(root).into_iter().filter(matches).collect()
-        } else {
-            current
-                .iter()
-                .flat_map(|e| e.elements())
-                .filter(matches)
-                .collect()
-        };
-        current = match position {
-            Some(n) => candidates.get(n - 1).copied().into_iter().collect(),
-            None => candidates,
-        };
-        if current.is_empty() {
-            return false;
-        }
-    }
-    !current.is_empty()
 }
 
 fn control_warnings(controls: &[ContentControl], warnings: &mut Vec<Warning>) {
@@ -929,7 +862,7 @@ mod tests {
     fn binding_xpaths_are_checked_against_the_dataset() {
         let prefixes = parse_prefix_mappings(&format!("xmlns:ns0='{NS}'"));
         let root = dataset();
-        let selects = |xpath: &str| xpath_selects(&root, xpath, &prefixes);
+        let selects = |xpath: &str| !xpath_select(&root, xpath, &prefixes).is_empty();
         assert!(selects(
             "/ns0:NavWordReportXmlPart[1]/ns0:Header[1]/ns0:Name[1]"
         ));

@@ -9,7 +9,7 @@ no Business Central integration.
 
 ## Status
 
-Four spikes are complete.
+Four spikes are complete and a fifth is in progress.
 
 | Spike | Question | Result |
 |---|---|---|
@@ -17,6 +17,7 @@ Four spikes are complete.
 | [2](docs/spike-02-preview.md) | Can WordCraft's layout and rendering draw a layout as page images, used as libraries? | Go for a read-only viewer |
 | [3](docs/spike-03-viewer.md) | Can a thin VS Code extension show a layout and follow changes to the file? | Yes: a layout opens as pages in VS Code under WSL |
 | [4](docs/spike-04-data-preview.md) | Can a layout be filled with a captured report dataset and previewed faithfully? | Go for a development preview: one real invoice matches Business Central's PDF word for word and within 0.5 pt |
+| [5](docs/spike-05-direct-edit.md) | Can a layout be changed on its own XML, touching nothing else? | In progress: the edit adds 38 bytes and changes no other; Business Central validation not yet run |
 
 ### Spike 1
 
@@ -78,10 +79,14 @@ src/
   dataset.rs     a captured report dataset
   markup.rs      XML tree that writes back what it read
   bind.rs        fills a copy of a layout with a dataset
+  edit.rs        targeted edits on a layout's own XML
+  importable.rs  removes what Business Central's import refuses, on request
+  bytediff.rs    where two packages differ, byte for byte
 tests/
   spike_01.rs    Spike 1: Tests A, B and C against real layouts
   spike_02.rs    Spike 2: rendering a layout page
   spike_04.rs    Spike 4: filling a layout with a dataset
+  spike_05.rs    Spike 5: editing a layout on its own XML
   fixtures/      public Business Central layouts, and one sanitized dataset
 docs/
   architecture.md
@@ -89,6 +94,7 @@ docs/
   spike-02-preview.md
   spike-03-viewer.md
   spike-04-data-preview.md
+  spike-05-direct-edit.md
   decisions/     architectural decision records
 extension/       VS Code extension: read-only layout preview (see extension/README.md)
 AGENTS.md        development principles
@@ -114,9 +120,19 @@ cargo run -- inspect tests/fixtures/bcapps/StandardSalesInvoice.docx --summary
 mkdir -p out
 cargo run -- roundtrip tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice.rt.docx
 
-# Change the font size of one paragraph, then compare
+# Change the font size of one paragraph through WordCraft, then compare
 cargo run -- modify tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice.mod.docx \
     --paragraph CustomerAddress1 --font-size 14
+
+# The same change on the layout's own XML, with a structural and a byte-level report
+cargo run -- edit tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice.edit.docx \
+    --paragraph CustomerAddress1 --font-size 14
+
+# Remove what Business Central's layout import refuses, and say what was removed
+cargo run -- importable out/invoice.edit.docx out/invoice.importable.docx
+
+# Check that a package survives being read and written with no edit
+cargo run -- neutral tests/fixtures/bcapps/StandardSalesInvoice.docx
 
 # Draw a page of the layout as an image
 cargo run -- render tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice.png
@@ -156,8 +172,8 @@ findings stay true to the pinned revision.
 
 - **One Business Central rendering test**, run by hand: one invoice, one line, one page. It is
   not automated and its PDFs are not in the repository.
-- **The harness reports an external template reference but does not remove it.** Business
-  Central rejects such a layout on import.
+- **An external template reference makes Business Central reject a layout on import.** The
+  harness reports it; `rdrs importable` removes it on request.
 - **The save is not lossless.** See the findings for what WordCraft drops.
 - **The rendered page depends on the fonts available.** The layouts use Calibri and Segoe UI.
   Without them WordCraft substitutes another font and text wraps differently. `--fonts` adds a
@@ -166,7 +182,8 @@ findings stay true to the pinned revision.
 - **Filling with data was compared with Business Central once**: report 1306, one invoice with
   five lines on one page. Multi-page output, other reports and nested repeating sections are
   untested or known to fail.
-- **One kind of change.** `modify` sets the font size of a whole body paragraph.
+- **One kind of change.** `edit` and `modify` set the font size of a whole body paragraph.
+  `modify` goes through WordCraft and is kept for comparison; `edit` is the exact one.
 - **The checks are structural.** They compare XML, not rendered pages. A formatting change that
   keeps the same elements and attribute values in another place would pass.
 - **The binding check evaluates a subset of XPath**: absolute child steps with an optional

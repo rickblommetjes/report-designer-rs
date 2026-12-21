@@ -6,10 +6,12 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use report_designer_rs::bind;
+use report_designer_rs::bytediff::ByteDiff;
 use report_designer_rs::compare::Comparison;
 use report_designer_rs::dataset::Dataset;
 use report_designer_rs::engine;
 use report_designer_rs::inventory::{Inventory, Severity};
+use report_designer_rs::{edit, importable};
 
 const USAGE: &str = "\
 rdrs: experimental harness for Business Central Word report layouts
@@ -44,8 +46,22 @@ Usage:
       Write a copy of the layout filled with the dataset and print what was bound as
       JSON. Exit status 1 when a binding selects nothing in the dataset.
 
-  rdrs compare <before.docx> <after.docx> [--json]
-      Compare two layouts structurally.
+  rdrs edit <layout.docx> <output.docx> --paragraph <text> --font-size <points> [--json] [--force]
+      Set the font size of the one body paragraph with exactly that text by changing
+      the layout's own XML, without WordCraft, and report every difference: what was
+      edited, the structural comparison, and the differing bytes.
+
+  rdrs importable <layout.docx> <output.docx> [--json] [--force]
+      Remove what Business Central's layout import refuses: references to an external
+      template. Reports what was removed. Not part of any edit.
+
+  rdrs neutral <layout.docx>
+      Read the package and write it with no edit; list anything that does not come
+      out as it went in. Exit status 1 if there is such a thing.
+
+  rdrs compare <before.docx> <after.docx> [--json] [--bytes]
+      Compare two layouts structurally. --bytes lists the differing bytes of each
+      package entry instead.
 
 The input file is never written. An existing output is replaced only with --force.
 
@@ -62,6 +78,7 @@ struct Args {
     scale: f32,
     summary: bool,
     json: bool,
+    bytes: bool,
     force: bool,
 }
 
@@ -76,6 +93,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
         scale: 2.0,
         summary: false,
         json: false,
+        bytes: false,
         force: false,
     };
     while let Some(arg) = raw.next() {
@@ -114,6 +132,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
             }
             "--summary" => args.summary = true,
             "--json" => args.json = true,
+            "--bytes" => args.bytes = true,
             "--force" => args.force = true,
             other if other.starts_with("--") => return Err(format!("unknown option {other}")),
             _ => args.positional.push(arg),
@@ -374,6 +393,117 @@ fn run() -> Result<ExitCode, String> {
                 serde_json::to_string_pretty(&filled.report).map_err(|e| e.to_string())?
             );
             Ok(if filled.report.unresolved.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+        "edit" => {
+            expect(2)?;
+            let paragraph = args
+                .paragraph
+                .as_deref()
+                .ok_or("edit needs --paragraph <text>")?;
+            let points = args.font_size.ok_or("edit needs --font-size <points>")?;
+            let (input, output) = (
+                &args.positional[0],
+                output_path(&args.positional[0], &args.positional[1], args.force)?,
+            );
+            let original = read(input)?;
+            let edited = edit::set_paragraph_font_size(&original, paragraph, points)
+                .map_err(|e| e.to_string())?;
+            std::fs::write(&output, &edited.docx)
+                .map_err(|e| format!("{}: {e}", output.display()))?;
+            let comparison = Comparison::of(
+                &inventory(input, &original)?,
+                &inventory(&output.display().to_string(), &edited.docx)?,
+            );
+            let bytes = ByteDiff::of(&original, &edited.docx).map_err(|e| e.to_string())?;
+            if args.json {
+                let all = serde_json::json!({"edit": edited.report, "comparison": comparison, "bytes": bytes});
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?
+                );
+            } else {
+                let report = &edited.report;
+                println!(
+                    "paragraph {} of {}: {} text runs, {} properties changed",
+                    report.paragraph,
+                    report.part,
+                    report.runs,
+                    report.changes.len()
+                );
+                for change in &report.changes {
+                    println!(
+                        "  run {} {}: {} -> {}",
+                        change.run,
+                        change.property,
+                        change.before.as_deref().unwrap_or("(none)"),
+                        change.after
+                    );
+                }
+                print!("{}{}", comparison.report(), bytes.report());
+            }
+            Ok(if comparison.report_structures_preserved {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+        "importable" => {
+            expect(2)?;
+            let (input, output) = (
+                &args.positional[0],
+                output_path(&args.positional[0], &args.positional[1], args.force)?,
+            );
+            let result =
+                importable::remove_external_templates(&read(input)?).map_err(|e| e.to_string())?;
+            std::fs::write(&output, &result.docx)
+                .map_err(|e| format!("{}: {e}", output.display()))?;
+            if args.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&result.removed).map_err(|e| e.to_string())?
+                );
+            } else if result.removed.is_empty() {
+                println!("nothing to remove");
+            } else {
+                for removal in &result.removed {
+                    println!("removed from {}: {}", removal.part, removal.markup);
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "neutral" => {
+            expect(1)?;
+            let problems =
+                edit::null_edit_problems(&read(&args.positional[0])?).map_err(|e| e.to_string())?;
+            for problem in &problems {
+                println!("{problem}");
+            }
+            if problems.is_empty() {
+                println!("unchanged");
+            }
+            Ok(if problems.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+        "compare" if args.bytes => {
+            expect(2)?;
+            let diff = ByteDiff::of(&read(&args.positional[0])?, &read(&args.positional[1])?)
+                .map_err(|e| e.to_string())?;
+            if args.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&diff).map_err(|e| e.to_string())?
+                );
+            } else {
+                print!("{}", diff.report());
+            }
+            Ok(if diff.is_empty() {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)

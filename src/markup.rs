@@ -99,6 +99,12 @@ impl Element {
         self.children = vec![Node::Raw(escape(text).into_bytes())];
     }
 
+    /// Adds a node at a position among the children.
+    pub fn insert(&mut self, at: usize, node: Node) {
+        self.open_up();
+        self.children.insert(at, node);
+    }
+
     /// Adds a node after the existing content.
     pub fn append(&mut self, node: Node) {
         self.open_up();

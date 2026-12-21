@@ -8,9 +8,12 @@
 //! The first two never call the third.
 
 pub mod bind;
+pub mod bytediff;
 pub mod compare;
 pub mod dataset;
+pub mod edit;
 pub mod engine;
+pub mod importable;
 pub mod inventory;
 pub mod markup;
 pub mod package;
@@ -27,6 +30,8 @@ pub enum Error {
     Engine(String),
     /// A dataset that cannot be read or does not fit the layout.
     Data(String),
+    /// An edit that cannot be made as asked.
+    Edit(String),
 }
 
 impl fmt::Display for Error {
@@ -37,6 +42,7 @@ impl fmt::Display for Error {
             Error::Part(part, error) => write!(f, "{part}: {error}"),
             Error::Engine(message) => write!(f, "WordCraft: {message}"),
             Error::Data(message) => write!(f, "dataset: {message}"),
+            Error::Edit(message) => write!(f, "edit: {message}"),
         }
     }
 }

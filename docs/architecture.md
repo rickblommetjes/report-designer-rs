@@ -1,6 +1,6 @@
 # Architecture
 
-This describes the harness of Spikes 1 to 4. It is not the architecture of a report designer; none has
+This describes the harness of Spikes 1 to 5. It is not the architecture of a report designer; none has
 been designed.
 
 ## Shape
@@ -31,7 +31,10 @@ One crate, `report-designer-rs`, with a library and one binary, `rdrs`.
 | `dataset` | Read a captured report dataset and describe its structure | `xml` |
 | `markup` | An XML tree that writes back the bytes it read | `quick-xml` |
 | `bind` | Fill a copy of a layout with a dataset, following each control's binding | `dataset`, `markup`, `package`, `inventory` |
-| `main` | Command line: `inspect`, `roundtrip`, `modify`, `render`, `pages`, `dataset`, `fill`, `compare` | all of the above |
+| `edit` | Change a layout on its own XML: set a paragraph's font size; check a null edit | `markup`, `package`, `xml` |
+| `importable` | Remove external template references, on request, and report them | `markup`, `package` |
+| `bytediff` | List the bytes that differ between two packages, entry by entry | `package` |
+| `main` | Command line: `inspect`, `roundtrip`, `modify`, `edit`, `importable`, `neutral`, `render`, `pages`, `dataset`, `fill`, `compare` | all of the above |
 
 The VS Code extension in `extension/` is a separate TypeScript package. It runs `rdrs pages` as
 a process and shows the images; it links no Rust code. See
@@ -40,8 +43,9 @@ a process and shows the images; it links no Rust code. See
 ## Rules
 
 **The oracle is independent of the engine.** `package`, `xml`, `inventory` and `compare` never
-call WordCraft. Neither do `dataset`, `markup` and `bind`: a layout is filled on its OOXML, and
-WordCraft only draws the result. If WordCraft's reader misunderstands a structure, its writer will agree with it;
+call WordCraft. Neither do `dataset`, `markup`, `bind`, `edit` and `importable`: a layout is filled and edited
+on its OOXML, and WordCraft only draws the result
+([ADR 0003](decisions/0003-edit-the-original-ooxml.md), proposed). If WordCraft's reader misunderstands a structure, its writer will agree with it;
 a check built on the same code would agree too. See
 [ADR 0002](decisions/0002-independent-oracle.md).
 

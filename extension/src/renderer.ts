@@ -1,0 +1,90 @@
+// Runs rdrs to draw the pages of a layout. Nothing here depends on VS Code.
+
+import { execFile } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+export interface PageFile {
+    /** Absolute path of the PNG. */
+    path: string;
+    /** Size in pixels. */
+    width: number;
+    height: number;
+}
+
+export interface RenderResult {
+    /** Pixels per point the pages were drawn at. */
+    scale: number;
+    pages: PageFile[];
+}
+
+export interface RenderOptions {
+    rdrs: string;
+    scale: number;
+    fontDirectory?: string;
+}
+
+/** Draws every page of `layout` into `outputDirectory`, which is created if needed. */
+export function renderPages(layout: string, outputDirectory: string, options: RenderOptions): Promise<RenderResult> {
+    const args = ["pages", layout, outputDirectory, "--scale", String(options.scale)];
+    if (options.fontDirectory) {
+        args.push("--fonts", options.fontDirectory);
+    }
+    return new Promise((resolve, reject) => {
+        execFile(options.rdrs, args, { maxBuffer: 16 * 1024 * 1024, timeout: 120_000 }, (error, stdout, stderr) => {
+            if (error) {
+                const code = (error as NodeJS.ErrnoException).code;
+                const reason = code === "ENOENT" ? `the rdrs program was not found at ${options.rdrs}` : stderr.trim() || error.message;
+                reject(new Error(reason));
+                return;
+            }
+            try {
+                const result = JSON.parse(stdout) as { scale: number; pages: { file: string; width: number; height: number }[] };
+                resolve({
+                    scale: result.scale,
+                    pages: result.pages.map((p) => ({ path: path.join(outputDirectory, p.file), width: p.width, height: p.height })),
+                });
+            } catch {
+                reject(new Error(`rdrs gave an unexpected answer: ${stdout.slice(0, 200)}`));
+            }
+        });
+    });
+}
+
+/** The first rdrs program that exists among the candidates, or `rdrs` to be found on the PATH. */
+export function findRdrs(configured: string, extensionDirectory: string, workspaceFolders: string[]): string {
+    const name = process.platform === "win32" ? "rdrs.exe" : "rdrs";
+    const candidates = [
+        configured,
+        path.join(extensionDirectory, "bin", `${process.platform}-${process.arch}`, name),
+        ...workspaceFolders.flatMap((folder) => [path.join(folder, "target", "release", name), path.join(folder, "target", "debug", name)]),
+    ];
+    return candidates.find((candidate) => candidate !== "" && fs.existsSync(candidate)) ?? name;
+}
+
+/** File name prefixes of the fonts Office documents commonly ask for. */
+const OFFICE_FONTS = ["calibri", "segoeui", "arial", "times", "cambria", "consola", "cour", "tahoma", "verdana", "georgia", "trebuc", "candara", "corbel", "constan"];
+
+/**
+ * Under WSL the Windows fonts are not among the installed fonts. Links the common Office fonts
+ * into `cacheDirectory` and returns it; returns undefined when not under WSL. Linking the whole
+ * Windows font folder would make every render read hundreds of files.
+ */
+export function wslOfficeFonts(cacheDirectory: string, windowsFonts = "/mnt/c/Windows/Fonts"): string | undefined {
+    if (process.platform !== "linux" || !os.release().toLowerCase().includes("microsoft") || !fs.existsSync(windowsFonts)) {
+        return undefined;
+    }
+    fs.mkdirSync(cacheDirectory, { recursive: true });
+    for (const file of fs.readdirSync(windowsFonts)) {
+        const lower = file.toLowerCase();
+        if (!/\.(ttf|otf|ttc)$/.test(lower) || !OFFICE_FONTS.some((prefix) => lower.startsWith(prefix))) {
+            continue;
+        }
+        const link = path.join(cacheDirectory, file);
+        if (!fs.existsSync(link)) {
+            fs.symlinkSync(path.join(windowsFonts, file), link);
+        }
+    }
+    return cacheDirectory;
+}

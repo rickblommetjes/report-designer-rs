@@ -27,6 +27,10 @@ Usage:
       Draw one page of the layout with WordCraft. Defaults: page 1, scale 2.
       --fonts adds the font files of a directory to the fonts used.
 
+  rdrs pages <layout.docx> <output directory> [--scale <pixels per point>] [--fonts <directory>]
+      Draw every page as page-1.png, page-2.png, ... in the directory, which is created
+      if needed, and print a JSON description of them.
+
   rdrs compare <before.docx> <after.docx> [--json]
       Compare two layouts structurally.
 
@@ -275,6 +279,31 @@ fn run() -> Result<ExitCode, String> {
             println!(
                 "page {} of {}: {}x{} pixels",
                 args.page, image.pages, image.width, image.height
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        "pages" => {
+            expect(2)?;
+            let (input, directory) = (&args.positional[0], Path::new(&args.positional[1]));
+            if let Some(dir) = &args.fonts {
+                engine::load_fonts(Path::new(dir));
+            }
+            let images =
+                engine::render_pages(&read(input)?, args.scale).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(directory)
+                .map_err(|e| format!("{}: {e}", directory.display()))?;
+            let mut pages = Vec::new();
+            for (index, image) in images.iter().enumerate() {
+                let file = format!("page-{}.png", index + 1);
+                std::fs::write(directory.join(&file), &image.png)
+                    .map_err(|e| format!("{file}: {e}"))?;
+                pages.push(
+                    serde_json::json!({"file": file, "width": image.width, "height": image.height}),
+                );
+            }
+            println!(
+                "{}",
+                serde_json::json!({"scale": args.scale, "pages": pages})
             );
             Ok(ExitCode::SUCCESS)
         }

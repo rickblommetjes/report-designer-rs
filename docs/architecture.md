@@ -28,7 +28,11 @@ One crate, `report-designer-rs`, with a library and one binary, `rdrs`.
 | `xml` | Parse a part into a small tree whose names follow namespaces, not prefixes | `quick-xml` |
 | `inventory` | List custom XML parts, stories, content controls and bindings; raise warnings | `package`, `xml` |
 | `compare` | Diff two inventories into named checks | `inventory` |
-| `main` | Command line: `inspect`, `roundtrip`, `modify`, `render`, `compare` | all of the above |
+| `main` | Command line: `inspect`, `roundtrip`, `modify`, `render`, `pages`, `compare` | all of the above |
+
+The VS Code extension in `extension/` is a separate TypeScript package. It runs `rdrs pages` as
+a process and shows the images; it links no Rust code. See
+[spike-03-viewer.md](spike-03-viewer.md).
 
 ## Rules
 

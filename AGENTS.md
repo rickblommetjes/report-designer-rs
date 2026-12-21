@@ -51,12 +51,13 @@ cargo build
 cargo test
 cargo clippy --all-targets
 cargo fmt --check
+(cd extension && npm test)   # when the extension or `rdrs pages` changed
 ```
 
 All four must be clean before a commit.
 
 ## Out of scope
 
-A VS Code extension, a visual editor, an AI agent, an RDLC editor, an AL parser, Azure
+A visual editor, anything in the VS Code extension beyond a read-only preview, an AI agent, an RDLC editor, an AL parser, Azure
 integration, cloud services, a general report model, a plugin architecture. These are possible
 directions, not current work.

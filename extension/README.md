@@ -1,0 +1,45 @@
+# Report Layout Preview (experimental)
+
+A read-only preview of Business Central Word report layouts in VS Code. It is Spike 3 of
+[ReportDesignerRS](../README.md): an experiment, not a product.
+
+Open a `.docx` layout and its pages are shown. The preview is redrawn when the file changes on
+disk. "Open Layout Preview to the Side" in the Explorer context menu opens it next to the
+current editor.
+
+What you see is the layout as designed: fields show their names, not report data. Page breaks
+are approximate and can differ from Word and Business Central.
+
+## How it works
+
+The extension runs the `rdrs` program of this repository, which draws the pages as PNG files
+with WordCraft's layout and rendering crates, and shows those images in a web view. It looks for
+`rdrs` in this order:
+
+1. the `reportDesigner.rdrsPath` setting
+2. `bin/<platform>-<arch>/` in the extension, where `npm run bundle` puts it
+3. `target/release/rdrs` or `target/debug/rdrs` in an open workspace folder
+4. `rdrs` on the PATH
+
+## Fonts
+
+The preview is only faithful when the fonts the layout uses are available; Microsoft's layouts
+use Calibri and Segoe UI. On Windows and macOS the installed fonts are used. Under WSL the
+extension links the common Office fonts from `/mnt/c/Windows/Fonts` into its storage folder. Set
+`reportDesigner.fontDirectory` to use another directory of font files.
+
+## Build
+
+```sh
+npm install
+npm test          # compiles, then runs the renderer tests; needs a built rdrs
+npm run package   # builds rdrs for this machine and writes a .vsix
+```
+
+The `.vsix` holds a binary for one platform only.
+
+## Licenses
+
+Apache-2.0. The bundled `rdrs` contains WordCraft (MIT OR Apache-2.0) and the fonts WordCraft
+compiles in (SIL Open Font License 1.1); their license texts are in `bin/licenses/` of the
+packaged extension.

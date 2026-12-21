@@ -63,6 +63,16 @@ pub struct PageImage {
 /// Lays the document out for print and draws one page. `page` counts from 1; `scale` is pixels
 /// per point.
 pub fn render_page(docx: &[u8], page: usize, scale: f32) -> Result<PageImage, Error> {
+    let mut images = render(docx, Some(page), scale)?;
+    Ok(images.remove(0))
+}
+
+/// Lays the document out for print and draws every page, in order.
+pub fn render_pages(docx: &[u8], scale: f32) -> Result<Vec<PageImage>, Error> {
+    render(docx, None, scale)
+}
+
+fn render(docx: &[u8], only: Option<usize>, scale: f32) -> Result<Vec<PageImage>, Error> {
     let document = wordcraft_docx::read(docx).map_err(|e| Error::Engine(format!("read: {e}")))?;
     let options = wordcraft_layout::LayoutOptions {
         view: wordcraft_layout::ViewMode::Print,
@@ -74,24 +84,33 @@ pub fn render_page(docx: &[u8], page: usize, scale: f32) -> Result<PageImage, Er
         &options,
     );
     let pages = layout.pages.len();
-    let laid_out = page
-        .checked_sub(1)
-        .and_then(|index| layout.pages.get(index))
-        .ok_or_else(|| Error::Engine(format!("no page {page}; the document has {pages}")))?;
+    let wanted = match only {
+        Some(page) => {
+            let index = page.checked_sub(1).filter(|i| *i < pages).ok_or_else(|| {
+                Error::Engine(format!("no page {page}; the document has {pages}"))
+            })?;
+            index..index + 1
+        }
+        None => 0..pages,
+    };
     // The printed page: headers and footers at full strength, not dimmed as while editing.
-    let mut options = wordcraft_render::RenderOptions::default();
-    options.display.dim_header = false;
-    let image = wordcraft_render::render_page(&document, laid_out, scale, &options);
-    let png = image.to_png();
-    if png.is_empty() {
-        return Err(Error::Engine("the page could not be encoded as PNG".into()));
+    let mut render_options = wordcraft_render::RenderOptions::default();
+    render_options.display.dim_header = false;
+    let mut images = Vec::new();
+    for laid_out in &layout.pages[wanted] {
+        let image = wordcraft_render::render_page(&document, laid_out, scale, &render_options);
+        let png = image.to_png();
+        if png.is_empty() {
+            return Err(Error::Engine("a page could not be encoded as PNG".into()));
+        }
+        images.push(PageImage {
+            pages,
+            width: image.width,
+            height: image.height,
+            png,
+        });
     }
-    Ok(PageImage {
-        pages,
-        width: image.width,
-        height: image.height,
-        png,
-    })
+    Ok(images)
 }
 
 /// Makes the font files of a directory available to layout and rendering, next to the fonts

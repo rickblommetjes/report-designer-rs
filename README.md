@@ -3,18 +3,19 @@
 An experiment: can a Rust engine edit Microsoft Dynamics 365 Business Central Word report
 layouts without breaking them?
 
-**This is not a report designer, and it is not production-ready.** It is a research harness
-with one command-line tool. It has no editor, no user interface and no Business Central
-integration.
+**This is not a report designer, and it is not production-ready.** It is a research harness:
+one command-line tool and an experimental read-only preview for VS Code. It has no editor and
+no Business Central integration.
 
 ## Status
 
-Two spikes are complete.
+Two spikes are complete and a third is built.
 
 | Spike | Question | Result |
 |---|---|---|
 | [1](docs/spike-01-wordcraft.md) | Can WordCraft load, change and save a Business Central layout without breaking it? | Conditional go |
 | [2](docs/spike-02-preview.md) | Can WordCraft's layout and rendering draw a layout as page images, used as libraries? | Go for a read-only viewer |
+| [3](docs/spike-03-viewer.md) | Can a thin VS Code extension show a layout and follow changes to the file? | Built; not yet confirmed in VS Code |
 
 ### Spike 1
 
@@ -81,7 +82,9 @@ docs/
   architecture.md
   spike-01-wordcraft.md
   spike-02-preview.md
+  spike-03-viewer.md
   decisions/     architectural decision records
+extension/       VS Code extension: read-only layout preview (see extension/README.md)
 AGENTS.md        development principles
 ```
 
@@ -114,6 +117,9 @@ cargo run -- render tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice.
 cargo run -- render tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice-p2.png \
     --page 2 --scale 3 --fonts /path/to/fonts
 
+# Draw every page into a directory and describe them as JSON
+cargo run -- pages tests/fixtures/bcapps/StandardSalesInvoice.docx out/pages
+
 # Compare any two layouts
 cargo run -- compare before.docx after.docx --json
 ```
@@ -128,6 +134,7 @@ written; an existing output is replaced only with `--force`.
 cargo test
 cargo clippy --all-targets
 cargo fmt --check
+(cd extension && npm install && npm test)
 ```
 
 The integration tests run the experiments of the spike against the layouts in
@@ -159,8 +166,7 @@ findings stay true to the pinned revision.
 
 Not part of this project today, and not to be added without a decision to do so:
 
-- a VS Code extension
-- a visual report editor or any other user interface
+- a visual report editor, or any user interface beyond the read-only preview
 - AI or agent integration
 - RDLC support
 - an AL parser

@@ -1,0 +1,85 @@
+{
+  "name": "report-designer-rs",
+  "displayName": "Report Layout Preview (experimental)",
+  "description": "Read-only preview of Business Central Word report layouts, drawn by the ReportDesignerRS harness.",
+  "version": "0.0.1",
+  "publisher": "report-designer-rs",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rickblommetjes/report-designer-rs"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "reportDesigner.layoutPreview",
+        "displayName": "Report Layout Preview",
+        "selector": [
+          {
+            "filenamePattern": "*.docx"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "reportDesigner.openPreviewToSide",
+        "title": "Open Layout Preview to the Side",
+        "category": "Report Designer",
+        "icon": "$(open-preview)"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "reportDesigner.openPreviewToSide",
+          "when": "resourceExtname == .docx",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "reportDesigner.openPreviewToSide",
+          "when": "resourceExtname == .docx"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Report Designer",
+      "properties": {
+        "reportDesigner.rdrsPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the rdrs program. Empty: use the one shipped with the extension, then target/release/rdrs or target/debug/rdrs in an open workspace folder, then rdrs on the PATH."
+        },
+        "reportDesigner.fontDirectory": {
+          "type": "string",
+          "default": "",
+          "description": "Directory with extra font files for the preview. Empty: under WSL, the common Office fonts of the Windows installation are used; elsewhere, only the installed fonts."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "test": "tsc -p . && node --test out/test/*.test.js",
+    "bundle": "scripts/bundle.sh",
+    "package": "npm run compile && scripts/bundle.sh && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3",
+    "typescript": "^5"
+  }
+}

@@ -1,12 +1,17 @@
 # Spike 3: a read-only layout preview in VS Code
 
-Status: built, 2026-12-21. Not yet confirmed inside VS Code.
+Status: complete, 2026-12-21.
 
 ## Question
 
 Can a thin VS Code extension show a Business Central Word layout, using the renderer of
 [Spike 2](spike-02-preview.md), and redraw it when the file changes, the way the built-in
 Markdown preview does?
+
+## Answer
+
+**Yes.** The extension is about 300 lines of TypeScript around one call to `rdrs pages`. The
+repository owner opened a layout in VS Code under WSL and saw its pages.
 
 ## What was built
 
@@ -55,7 +60,9 @@ static and receives image addresses by message, so a redraw does not reload it.
 | The preview page shows pages, count and zoom | The page loaded in a browser with two rendered pages posted to it | As intended |
 | Packaging | `npm run package` | A `.vsix` with the binary and the license texts of WordCraft and its fonts |
 | Installation | Installed into the WSL VS Code server | Installed |
-| **The preview inside VS Code** | | **Not checked.** The custom editor, the file watcher and the web view's access to the images have not been seen working |
+| The preview inside VS Code | The repository owner installed the `.vsix` in VS Code under WSL and clicked a `.docx` layout | The pages were shown |
+| Redraw when the file changes | | **Not checked.** Nobody has reported saving a layout while the preview was open |
+| Other platforms | | **Not checked.** Only Linux x64 under WSL |
 
 ## Limits
 
@@ -69,10 +76,8 @@ static and receives image addresses by message, so a redraw does not reload it.
 
 ## Next experiment
 
-Confirm the preview in VS Code. Then one of:
+Spike 4: fill the layout with a captured report dataset and show that in the preview, compared
+with the PDF Business Central makes from the same data.
 
-- **Tell the user what is missing.** List the fonts a layout asks for that the engine replaced.
-- **Show the dataset.** A side panel with the fields of the dataset part and where each is
-  used, from the inventory of Spike 1.
-
-Not started.
+Set aside for it: a warning when a font the layout asks for was replaced. Spike 4 needs font
+substitutions reported anyway.

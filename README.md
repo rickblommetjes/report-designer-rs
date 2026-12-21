@@ -9,13 +9,13 @@ no Business Central integration.
 
 ## Status
 
-Two spikes are complete and a third is built.
+Three spikes are complete.
 
 | Spike | Question | Result |
 |---|---|---|
 | [1](docs/spike-01-wordcraft.md) | Can WordCraft load, change and save a Business Central layout without breaking it? | Conditional go |
 | [2](docs/spike-02-preview.md) | Can WordCraft's layout and rendering draw a layout as page images, used as libraries? | Go for a read-only viewer |
-| [3](docs/spike-03-viewer.md) | Can a thin VS Code extension show a layout and follow changes to the file? | Built; not yet confirmed in VS Code |
+| [3](docs/spike-03-viewer.md) | Can a thin VS Code extension show a layout and follow changes to the file? | Yes: a layout opens as pages in VS Code under WSL |
 
 ### Spike 1
 

@@ -39,7 +39,8 @@ static and receives image addresses by message, so a redraw does not reload it.
 
 ## Decisions
 
-- **Native process, not WebAssembly.** System fonts and threads work today, and a render takes
+- **Native process, not WebAssembly.** (Changed in [Spike 6](spike-06-webassembly.md): the
+  extension now loads a WebAssembly module.) System fonts and threads work today, and a render takes
   0.09 s. The cost is a binary per platform: the packaged extension holds one, for the machine
   it was built on. It is 32 MB stripped; the `.vsix` is 13 MB.
 - **Images, not a canvas or HTML.** The preview shows exactly what the engine drew. Nothing in

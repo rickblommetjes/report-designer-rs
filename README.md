@@ -4,12 +4,13 @@ An experiment: can a Rust engine edit Microsoft Dynamics 365 Business Central Wo
 layouts without breaking them?
 
 **This is not a report designer, and it is not production-ready.** It is a research harness:
-one command-line tool and an experimental read-only preview for VS Code. It has no editor and
+one command-line tool, the same library as a WebAssembly module, and an experimental
+read-only preview for VS Code. It has no editor and
 no Business Central integration.
 
 ## Status
 
-Four spikes are complete and a fifth is in progress.
+Spikes 1 to 4 and 6 are complete; Spike 5 is in progress.
 
 | Spike | Question | Result |
 |---|---|---|
@@ -18,6 +19,7 @@ Four spikes are complete and a fifth is in progress.
 | [3](docs/spike-03-viewer.md) | Can a thin VS Code extension show a layout and follow changes to the file? | Yes: a layout opens as pages in VS Code under WSL |
 | [4](docs/spike-04-data-preview.md) | Can a layout be filled with a captured report dataset and previewed faithfully? | Go for a development preview: one real invoice matches Business Central's PDF word for word and within 0.5 pt |
 | [5](docs/spike-05-direct-edit.md) | Can a layout be changed on its own XML, touching nothing else? | In progress: the edit adds 38 bytes and changes no other; Business Central validation not yet run |
+| [6](docs/spike-06-webassembly.md) | Can the library run as one WebAssembly module, loaded by the extension, with the same results? | Yes: an edit is byte-identical to native; 372 of 385 layouts draw pixel-identically and 13 differ in one pixel; about four times slower. Not yet seen inside VS Code |
 
 ### Spike 1
 
@@ -60,7 +62,7 @@ Findings: [docs/spike-02-preview.md](docs/spike-02-preview.md).
 | `wordcraft-docx`, `wordcraft-doc`, `wordcraft-layout`, `wordcraft-render` and `wordcraft-fonts` as git dependencies, pinned to one revision | The engine under evaluation, used without forking or copying ([ADR 0001](docs/decisions/0001-wordcraft-as-pinned-git-dependency.md)) |
 | `zip`, `quick-xml`, `sha2` | An inventory and comparison that read the package directly and do not depend on WordCraft ([ADR 0002](docs/decisions/0002-independent-oracle.md)) |
 | `serde`, `serde_json` | Machine-readable output |
-| One crate, one binary | Nothing here needs more |
+| One crate, one binary; the library also built as a WebAssembly module for WASI | Nothing here needs more. The module needs no generated glue and gets no file access ([ADR 0004](docs/decisions/0004-webassembly-module-for-wasi.md)) |
 
 No toolchain is pinned: `rust-version` in `Cargo.toml` states the minimum, and `Cargo.lock`
 fixes every dependency. Formatting is rustfmt's default.
@@ -72,6 +74,10 @@ src/
   main.rs        rdrs command line
   lib.rs         crate root, error type
   engine.rs      the only code that calls WordCraft
+  fonts.rs       the fonts a layout carries inside itself
+  design.rs      shows picture fields as boxes, on a copy, for the design view
+  abi.rs         the library as one function from bytes to bytes; the module's exports
+  preview.rs     fill a layout, then draw its pages
   package.rs     DOCX as a ZIP package: parts, content types, relationships
   xml.rs         small namespace-aware XML tree
   inventory.rs   what a layout contains: custom XML, content controls, bindings
@@ -87,6 +93,8 @@ tests/
   spike_02.rs    Spike 2: rendering a layout page
   spike_04.rs    Spike 4: filling a layout with a dataset
   spike_05.rs    Spike 5: editing a layout on its own XML
+  spike_06.rs    Spike 6: the byte interface the WebAssembly module exports
+  spike_06_fonts.rs  Spike 6: a layout drawn with its embedded fonts
   fixtures/      public Business Central layouts, and one sanitized dataset
 docs/
   architecture.md
@@ -95,6 +103,7 @@ docs/
   spike-03-viewer.md
   spike-04-data-preview.md
   spike-05-direct-edit.md
+  spike-06-webassembly.md
   decisions/     architectural decision records
 extension/       VS Code extension: read-only layout preview (see extension/README.md)
 AGENTS.md        development principles
@@ -107,6 +116,10 @@ and its libraries from GitHub.
 
 ```sh
 cargo build
+
+# The WebAssembly module the extension loads
+rustup target add wasm32-wasip1
+cargo build --lib --release --target wasm32-wasip1
 ```
 
 ## Use
@@ -142,6 +155,9 @@ cargo run -- render tests/fixtures/bcapps/StandardSalesInvoice.docx out/invoice-
 # Draw every page into a directory and describe them as JSON
 cargo run -- pages tests/fixtures/bcapps/StandardSalesInvoice.docx out/pages
 
+# The same, with every picture field shown as a crossed box
+cargo run -- pages tests/fixtures/bcapps/StandardSalesInvoice.docx out/pages --mark-pictures
+
 # Fill the layout with a dataset: describe the dataset, write a filled copy, or draw it
 cargo run -- dataset dataset.xml
 cargo run -- fill tests/fixtures/bcapps/StandardSalesInvoice.docx dataset.xml out/filled.docx
@@ -161,7 +177,7 @@ written; an existing output is replaced only with `--force`.
 cargo test
 cargo clippy --all-targets
 cargo fmt --check
-(cd extension && npm install && npm test)
+(cd extension && npm install && npm run wasm && npm test)
 ```
 
 The integration tests run the experiments of the spike against the layouts in
@@ -178,6 +194,13 @@ findings stay true to the pinned revision.
 - **The rendered page depends on the fonts available.** The layouts use Calibri and Segoe UI.
   Without them WordCraft substitutes another font and text wraps differently. `--fonts` adds a
   directory of font files.
+- **The WebAssembly module has no installed fonts.** The extension hands it the font files
+  whose names start like a font Office documents ask for. A font installed under another name
+  is replaced, and the preview says so. Fonts embedded in the layout are used.
+- **A barcode printed with a barcode font is shown as its encoded text** unless that font is
+  installed or embedded. Business Central online has those fonts; this repository does not.
+- **The module has not been seen working inside VS Code.** Its package was run under the Node
+  of VS Code for Windows and Linux; macOS not at all.
 - **Page breaks are WordCraft's** and can differ from Word's and Business Central's.
 - **Filling with data was compared with Business Central once**: report 1306, one invoice with
   five lines on one page. Multi-page output, other reports and nested repeating sections are
@@ -190,7 +213,7 @@ findings stay true to the pinned revision.
   position, which is what the layouts use.
 - **WordCraft is pinned to one revision** and has no release. A newer revision may behave
   differently.
-- **Two layout fixtures and one dataset.** The 384-layout run in the findings was done once, outside the test suite.
+- **Three layout fixtures and one dataset.** The corpus runs in the findings were done once, outside the test suite.
 
 ## Non-goals
 

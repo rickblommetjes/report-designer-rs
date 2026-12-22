@@ -17,7 +17,7 @@ This project builds against WordCraft (https://github.com/storytold/wordcraft) a
 MIT OR Apache-2.0, and against crates from crates.io under their own licenses. No source code
 from them is included here. docs/spike-01-wordcraft.md lists the licenses.
 
-A binary built from this project contains fonts that WordCraft's font crate compiles in:
+A binary or WebAssembly module built from this project contains fonts that WordCraft's font crate compiles in:
 Source Sans 3, Source Serif 4, Inter and JetBrains Mono, under the SIL Open Font License 1.1.
 Their license texts are in assets/fonts/ of the WordCraft repository. Anyone distributing such
 a binary must include them. No font file is in this repository.

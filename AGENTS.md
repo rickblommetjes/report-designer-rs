@@ -51,7 +51,7 @@ cargo build
 cargo test
 cargo clippy --all-targets
 cargo fmt --check
-(cd extension && npm test)   # when the extension or `rdrs pages` changed
+(cd extension && npm run wasm && npm test)   # when the extension, `src/abi.rs` or what it calls changed
 ```
 
 All four must be clean before a commit.

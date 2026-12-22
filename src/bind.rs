@@ -18,7 +18,8 @@ use crate::package::{self, Package, Relationship};
 use crate::xml::{self, parse_prefix_mappings, xpath_select};
 
 const HIDE_ROW_IF_EMPTY: &str = "#BC:HideTableRowIfEmpty";
-const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+pub(crate) const IMAGE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 
 /// Repeating sections nested deeper than this are left as they are and reported.
 const MAX_REPEATER_DEPTH: usize = 8;
@@ -698,14 +699,14 @@ fn shows_text(element: &Element) -> bool {
     shown
 }
 
-fn find<'a>(element: &'a Element, visit: &mut dyn FnMut(&'a Element)) {
+pub(crate) fn find<'a>(element: &'a Element, visit: &mut dyn FnMut(&'a Element)) {
     visit(element);
     for child in element.elements() {
         find(child, visit);
     }
 }
 
-fn find_mut(element: &mut Element, visit: &mut dyn FnMut(&mut Element)) {
+pub(crate) fn find_mut(element: &mut Element, visit: &mut dyn FnMut(&mut Element)) {
     visit(element);
     for child in element.elements_mut() {
         find_mut(child, visit);

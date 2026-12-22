@@ -7,17 +7,21 @@
 //!
 //! The first two never call the third.
 
+pub mod abi;
 pub mod bind;
 pub mod bytediff;
 pub mod compare;
 pub mod dataset;
+pub mod design;
 pub mod edit;
 pub mod engine;
+pub mod fonts;
 pub mod html;
 pub mod importable;
 pub mod inventory;
 pub mod markup;
 pub mod package;
+pub mod preview;
 pub mod xml;
 
 use std::fmt;

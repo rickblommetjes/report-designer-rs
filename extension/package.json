@@ -2,7 +2,7 @@
   "name": "report-designer-rs",
   "displayName": "Report Layout Preview (experimental)",
   "description": "Read-only preview of Business Central Word report layouts, drawn by the ReportDesignerRS harness.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "report-designer-rs",
   "private": true,
   "license": "Apache-2.0",
@@ -124,15 +124,15 @@
     "configuration": {
       "title": "Report Designer",
       "properties": {
-        "reportDesigner.rdrsPath": {
-          "type": "string",
-          "default": "",
-          "description": "Path to the rdrs program. Empty: use the one shipped with the extension, then target/release/rdrs or target/debug/rdrs in an open workspace folder, then rdrs on the PATH."
-        },
         "reportDesigner.fontDirectory": {
           "type": "string",
           "default": "",
-          "description": "Directory with extra font files for the preview. Empty: under WSL, the common Office fonts of the Windows installation are used; elsewhere, only the installed fonts."
+          "description": "Directory whose font files the preview draws with. Empty: the fonts Office documents commonly ask for (Calibri, Segoe UI, Arial and others) are taken from the installed fonts; under WSL, from the Windows installation. Other installed fonts are not used."
+        },
+        "reportDesigner.markPictureFields": {
+          "type": "boolean",
+          "default": true,
+          "description": "In the design view, show every picture field as a crossed box of the size the layout gives it. Without this the layout's own placeholder is drawn, which can be invisible. Word shows a frame around such a field while editing; neither Word nor Business Central prints one."
         },
         "reportDesigner.experimental.formatHtml": {
           "type": "boolean",
@@ -147,6 +147,7 @@
   },
   "scripts": {
     "compile": "tsc -p .",
+    "wasm": "cargo build --lib --release --target wasm32-wasip1 --manifest-path ../Cargo.toml",
     "test": "tsc -p . && node --test out/test/*.test.js",
     "bundle": "scripts/bundle.sh",
     "package": "npm run compile && scripts/bundle.sh && vsce package --no-dependencies"

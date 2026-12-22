@@ -11,7 +11,7 @@ use report_designer_rs::compare::Comparison;
 use report_designer_rs::dataset::Dataset;
 use report_designer_rs::engine;
 use report_designer_rs::inventory::{Inventory, Severity};
-use report_designer_rs::{edit, importable};
+use report_designer_rs::{edit, importable, preview};
 
 const USAGE: &str = "\
 rdrs: experimental harness for Business Central Word report layouts
@@ -33,7 +33,7 @@ Usage:
       --fonts adds the font files of a directory to the fonts used.
 
   rdrs pages <layout.docx> <output directory> [--data <dataset.xml>] [--raw-html]
-             [--scale <pixels per point>] [--fonts <directory>]
+             [--mark-pictures] [--scale <pixels per point>] [--fonts <directory>]
       Draw every page as page-1.png, page-2.png, ... in the directory, which is created
       if needed, and print a JSON description of them. With --data, the layout is first
       filled with the dataset, in memory. A value that holds HTML is shown formatted
@@ -81,6 +81,7 @@ struct Args {
     json: bool,
     bytes: bool,
     raw_html: bool,
+    mark_pictures: bool,
     force: bool,
 }
 
@@ -97,6 +98,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
         json: false,
         bytes: false,
         raw_html: false,
+        mark_pictures: false,
         force: false,
     };
     while let Some(arg) = raw.next() {
@@ -137,6 +139,7 @@ fn parse(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
             "--json" => args.json = true,
             "--bytes" => args.bytes = true,
             "--raw-html" => args.raw_html = true,
+            "--mark-pictures" => args.mark_pictures = true,
             "--force" => args.force = true,
             other if other.starts_with("--") => return Err(format!("unknown option {other}")),
             _ => args.positional.push(arg),
@@ -329,35 +332,27 @@ fn run() -> Result<ExitCode, String> {
             }
             let layout = read(input)?;
             let mut timings = serde_json::Map::new();
-            let mut time = |name: &str, since: Instant| {
-                timings.insert(name.into(), (since.elapsed().as_secs_f64() * 1000.0).into())
-            };
-            let mut binding = None;
-            let document = match &args.data {
+            let dataset = match &args.data {
                 Some(path) => {
                     let start = Instant::now();
                     let dataset =
                         Dataset::parse(&read(path)?).map_err(|e| format!("{path}: {e}"))?;
-                    time("dataset", start);
-                    let start = Instant::now();
-                    let filled = bind::fill_with(
-                        &layout,
-                        &dataset,
-                        &bind::Options {
-                            format_html: !args.raw_html,
-                        },
-                    )
-                    .map_err(|e| e.to_string())?;
-                    time("binding", start);
-                    binding = Some(filled.report);
-                    filled.docx
+                    timings.insert("dataset".into(), preview::milliseconds(start).into());
+                    Some(dataset)
                 }
-                None => layout,
+                None => None,
             };
-            let start = Instant::now();
+            let options = preview::Options {
+                scale: args.scale,
+                format_html: !args.raw_html,
+                mark_picture_fields: args.mark_pictures,
+            };
             let rendering =
-                engine::render_pages(&document, args.scale).map_err(|e| e.to_string())?;
-            time("rendering", start);
+                preview::pages(&layout, dataset.as_ref(), &options).map_err(|e| e.to_string())?;
+            for (name, ms) in &rendering.timings_ms {
+                timings.insert((*name).into(), (*ms).into());
+            }
+            let binding = &rendering.binding;
             std::fs::create_dir_all(directory)
                 .map_err(|e| format!("{}: {e}", directory.display()))?;
             let mut pages = Vec::new();
@@ -376,7 +371,7 @@ fn run() -> Result<ExitCode, String> {
                 .collect();
             println!(
                 "{}",
-                serde_json::json!({"scale": args.scale, "pages": pages, "substituted_fonts": fonts, "binding": binding, "timings_ms": timings})
+                serde_json::json!({"scale": args.scale, "pages": pages, "substituted_fonts": fonts, "embedded_fonts": rendering.embedded_fonts, "font_problems": rendering.font_problems, "picture_fields": rendering.picture_fields, "binding": binding, "timings_ms": timings})
             );
             Ok(ExitCode::SUCCESS)
         }

@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { PreviewMessage, PreviewMode, PreviewRequest, previewHtml } from "./html";
-import { findRdrs, previewNotes, renderPages, wslOfficeFonts } from "./renderer";
+import { Engine, fontFiles, previewNotes, renderPages } from "./renderer";
 
 const VIEW_TYPE = "reportDesigner.layoutPreview";
 /** Pixels per point: sharp on a high-density display at 100% zoom. */
@@ -25,6 +25,10 @@ interface PreviewController {
 
 class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<LayoutDocument> {
     private renders = 0;
+    /** The rdrs module, shared by every preview. */
+    readonly engine: Engine;
+    /** The font files found for a font directory setting. Looked up once: it reads directories. */
+    private fonts: { configured: string; files: string[] } | undefined;
     private readonly previews = new Map<vscode.WebviewPanel, PreviewController>();
     /** The view the next preview to open starts in, when a command asked for one. */
     nextMode: PreviewMode | undefined;
@@ -44,7 +48,9 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
         void vscode.commands.executeCommand("setContext", "reportDesigner.previewMode", this.active()?.mode());
     }
 
-    constructor(private readonly context: vscode.ExtensionContext) {}
+    constructor(private readonly context: vscode.ExtensionContext) {
+        this.engine = new Engine(path.join(context.extensionPath, "bin", "rdrs.wasm"));
+    }
 
     openCustomDocument(uri: vscode.Uri): LayoutDocument {
         return new LayoutDocument(uri);
@@ -88,7 +94,7 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
                 if (state.mode === "data" && !dataset) {
                     throw new Error("No dataset chosen. Use the \"Choose Dataset…\" button in the editor title bar to pick a report dataset (XML) exported from Business Central.");
                 }
-                const result = await renderPages(await this.localPath(document.uri, directory), output, { ...this.options(), dataset });
+                const result = await renderPages(this.engine, await this.localPath(document.uri, directory), output, { ...this.options(), dataset });
                 post({
                     type: "pages",
                     ...shown,
@@ -197,17 +203,19 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
 
     private options() {
         const configuration = vscode.workspace.getConfiguration("reportDesigner");
-        const folders = (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === "file").map((f) => f.uri.fsPath);
-        const storage = this.context.globalStorageUri.fsPath;
+        const configured = configuration.get<string>("fontDirectory", "");
+        if (this.fonts?.configured !== configured) {
+            this.fonts = { configured, files: fontFiles(configured || undefined) };
+        }
+        this.engine.setFonts(this.fonts.files);
         return {
-            rdrs: findRdrs(configuration.get<string>("rdrsPath", ""), this.context.extensionPath, folders),
             scale: SCALE,
-            fontDirectory: configuration.get<string>("fontDirectory", "") || wslOfficeFonts(path.join(storage, "fonts")),
             rawHtml: !configuration.get<boolean>("experimental.formatHtml", true),
+            markPictureFields: configuration.get<boolean>("markPictureFields", true),
         };
     }
 
-    /** rdrs reads from disk. A layout that is not a local file is copied first. */
+    /** The module's thread reads from disk. A layout that is not a local file is copied first. */
     private async localPath(uri: vscode.Uri, directory: string): Promise<string> {
         if (uri.scheme === "file") {
             return uri.fsPath;
@@ -222,6 +230,7 @@ class LayoutPreviewProvider implements vscode.CustomReadonlyEditorProvider<Layou
 export function activate(context: vscode.ExtensionContext): void {
     const provider = new LayoutPreviewProvider(context);
     context.subscriptions.push(
+        { dispose: () => provider.engine.dispose() },
         vscode.commands.registerCommand("reportDesigner.showData", () => provider.active()?.setMode("data")),
         vscode.commands.registerCommand("reportDesigner.showDesign", () => provider.active()?.setMode("design")),
         vscode.commands.registerCommand("reportDesigner.chooseDataset", () => provider.active()?.chooseDataset()),

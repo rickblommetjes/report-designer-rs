@@ -69,7 +69,8 @@ npm test          # compiles, then runs the tests against the built module
 npm run package   # builds the module and writes a .vsix
 ```
 
-The `.vsix` is the same for every platform. It has been run on Linux x64 under WSL only.
+The `.vsix` is the same for every platform. It has been seen working in VS Code under WSL and on
+Windows x64; macOS has not been tried.
 
 ## Licenses
 

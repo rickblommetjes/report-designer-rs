@@ -19,7 +19,7 @@ Spikes 1 to 4 and 6 are complete; Spike 5 is in progress.
 | [3](docs/spike-03-viewer.md) | Can a thin VS Code extension show a layout and follow changes to the file? | Yes: a layout opens as pages in VS Code under WSL |
 | [4](docs/spike-04-data-preview.md) | Can a layout be filled with a captured report dataset and previewed faithfully? | Go for a development preview: one real invoice matches Business Central's PDF word for word and within 0.5 pt |
 | [5](docs/spike-05-direct-edit.md) | Can a layout be changed on its own XML, touching nothing else? | In progress: the edit adds 38 bytes and changes no other; Business Central validation not yet run |
-| [6](docs/spike-06-webassembly.md) | Can the library run as one WebAssembly module, loaded by the extension, with the same results? | Yes: an edit is byte-identical to native; 372 of 385 layouts draw pixel-identically and 13 differ in one pixel; about four times slower. Not yet seen inside VS Code |
+| [6](docs/spike-06-webassembly.md) | Can the library run as one WebAssembly module, loaded by the extension, with the same results? | Yes: an edit is byte-identical to native; 372 of 385 layouts draw pixel-identically and 13 differ in one pixel; about four times slower. Seen working in VS Code under WSL and on Windows |
 
 ### Spike 1
 
@@ -199,8 +199,9 @@ findings stay true to the pinned revision.
   is replaced, and the preview says so. Fonts embedded in the layout are used.
 - **A barcode printed with a barcode font is shown as its encoded text** unless that font is
   installed or embedded. Business Central online has those fonts; this repository does not.
-- **The module has not been seen working inside VS Code.** Its package was run under the Node
-  of VS Code for Windows and Linux; macOS not at all.
+- **The extension was seen working in VS Code under WSL and on Windows, by eye.** Its pages
+  were compared byte for byte between the two only under Node, outside VS Code. macOS has not
+  been tried at all.
 - **Page breaks are WordCraft's** and can differ from Word's and Business Central's.
 - **Filling with data was compared with Business Central once**: report 1306, one invoice with
   five lines on one page. Multi-page output, other reports and nested repeating sections are

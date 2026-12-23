@@ -22,6 +22,8 @@ bytes. The extension runs it on a thread of its own.
   against 0.06 s.
 - The packaged extension is one file for every platform, 8.6 MB against 14.0 MB.
 - The same package, run with the Node of VS Code for Windows, gives byte-identical pages.
+- The repository owner saw the preview of the packaged extension working in a VS Code window
+  connected to WSL and in a VS Code window on Windows itself.
 - The module sees no file system, so it has no installed fonts. The extension hands it font
   files. Which ones is the weak point; see [Fonts](#fonts).
 - A layout that carries its fonts inside itself is drawn with them.
@@ -310,9 +312,9 @@ the fonts `fontFiles()` found on this machine.
 
 | What | Result |
 |---|---|
-| The preview inside VS Code | **Not checked.** The package was built and its code run under Node, not in an extension host |
+| The preview inside VS Code under WSL | The repository owner installed the 0.2.0 `.vsix` in a VS Code window connected to WSL and reported on 2026-12-23 that the preview works. Which layouts were opened was not recorded |
 | Windows x64: the unpacked package run with `Code.exe` of VS Code for Windows as Node 24.22 | 66 font files found in `C:\WINDOWS\Fonts`; design and data view drawn, no font replaced; the edit's checksum as above; the three PNG files byte-identical to those made under Linux |
-| The preview inside a Windows VS Code window | **Not checked** |
+| The preview inside a Windows VS Code window | The repository owner reported the same on 2026-12-23 for a VS Code window on Windows itself. The pages were not compared with those under WSL by anything but eye |
 | macOS | **Not checked.** Its font folders are written from documentation |
 | A browser or a web view | **Not checked.** `Rdrs` uses nothing Node-specific, but it was only run in Node |
 

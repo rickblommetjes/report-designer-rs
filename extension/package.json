@@ -2,10 +2,11 @@
   "name": "report-designer-rs",
   "displayName": "Report Layout Preview (experimental)",
   "description": "Read-only preview of Business Central Word report layouts, drawn by the ReportDesignerRS harness.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "report-designer-rs",
   "private": true,
   "license": "Apache-2.0",
+  "icon": "images/icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/rickblommetjes/report-designer-rs"
@@ -150,7 +151,7 @@
     "wasm": "cargo build --lib --release --target wasm32-wasip1 --manifest-path ../Cargo.toml",
     "test": "tsc -p . && node --test out/test/*.test.js",
     "bundle": "scripts/bundle.sh",
-    "package": "npm run compile && scripts/bundle.sh && vsce package --no-dependencies"
+    "package": "npm run compile && scripts/bundle.sh && vsce package --no-dependencies --baseContentUrl https://github.com/rickblommetjes/report-designer-rs/blob/HEAD/extension --baseImagesUrl https://github.com/rickblommetjes/report-designer-rs/raw/HEAD/extension"
   },
   "devDependencies": {
     "@types/node": "^22",

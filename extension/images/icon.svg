@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Source of icon.png. A page of a report layout: a picture field as the crossed box the
+       design view draws, a bound field, and a repeating section. -->
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1D5FBF"/>
+      <stop offset="1" stop-color="#0C9AA6"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#background)"/>
+
+  <rect x="59" y="38" width="148" height="192" rx="12" fill="#06223F" opacity="0.28"/>
+  <rect x="54" y="30" width="148" height="192" rx="12" fill="#FFFFFF"/>
+
+  <rect x="70" y="50" width="56" height="13" rx="6.5" fill="#243B53"/>
+  <rect x="70" y="72" width="38" height="8" rx="4" fill="#9FB3C8"/>
+
+  <g fill="none" stroke="#486581" stroke-width="5" stroke-linejoin="round">
+    <rect x="146.5" y="48.5" width="40" height="40" rx="3"/>
+    <path d="M148 50 L185 87 M185 50 L148 87"/>
+  </g>
+
+  <rect x="70" y="104" width="68" height="16" rx="8" fill="#F28C28"/>
+  <rect x="70" y="128" width="46" height="8" rx="4" fill="#9FB3C8"/>
+
+  <rect x="70" y="152" width="116" height="6" rx="3" fill="#243B53"/>
+  <g fill="#9FB3C8">
+    <rect x="70" y="168" width="62" height="8" rx="4"/>
+    <rect x="70" y="184" width="50" height="8" rx="4"/>
+    <rect x="70" y="200" width="58" height="8" rx="4"/>
+  </g>
+  <g fill="#F28C28">
+    <rect x="158" y="168" width="28" height="8" rx="4"/>
+    <rect x="164" y="184" width="22" height="8" rx="4"/>
+    <rect x="154" y="200" width="32" height="8" rx="4"/>
+  </g>
+</svg>
